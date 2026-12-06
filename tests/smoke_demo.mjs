@@ -101,7 +101,7 @@ try {
   await inspect(page, 'excluded-candidate', false);
 
   await selectTab(page, 'allocation');
-  await page.locator('[data-preset="pilot-overhead"]').click();
+  await page.locator('.controls [data-preset="pilot-overhead"]').click();
   assert.match(await page.locator('#results').innerText(), /PILOT OVERHEAD MATTERS/);
   const ratio = await page.locator('.metric').filter({ has: page.locator('.metric-label', { hasText: 'Pilot / uniform loss' }) })
     .locator('.metric-value').innerText();
