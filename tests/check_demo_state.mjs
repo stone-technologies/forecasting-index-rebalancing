@@ -19,6 +19,10 @@ function load(search = '') {
       id, innerHTML: '', textContent: '', value: '', hidden: false, dataset: {},
       attributes: {}, listeners: {}, classList: { add() {}, remove() {} },
       setAttribute(name, value) { this.attributes[name] = value; },
+      insertAdjacentHTML(position, html) {
+        assert.equal(position, 'beforeend');
+        this.innerHTML += html;
+      },
       addEventListener(name, callback) { this.listeners[name] = callback; },
       focus() {},
     });
@@ -99,11 +103,15 @@ for (const error of [-0.2, 0.2]) {
 
 const boundary = load(`?tab=forecast&rho=${model.RHO_C}&branch=shallow`);
 assert.equal(boundary.read().scenario.equilibrium.valid, true);
-assert.equal(boundary.read().scenario.forecast.valid, false);
+assert.equal(boundary.read().scenario.forecast.valid, true);
+assert.equal(boundary.read().scenario.forecast.boundary, true);
+assert.equal(boundary.read().scenario.forecast.unrestricted, null);
+assert.ok(Number.isFinite(boundary.read().scenario.forecast.bounded));
 assert.equal(boundary.read().scenario.forecast.lambda, null);
 assert.match(boundary.element('results').innerHTML, /non-strict boundary/);
-assert.equal(boundary.plots.has('forecast-errors'), false);
-checks += 5;
+assert.equal(boundary.plots.has('forecast-errors'), true);
+assert.match(boundary.element('results').innerHTML, /Unbounded/);
+checks += 9;
 
 const deterministic = load('?tab=forecast&days=0&gap=0');
 assert.equal(deterministic.read().scenario.probability.p, 1);
@@ -133,5 +141,58 @@ assert.match(invalid.element('equilibrium-inference').innerHTML,
   /Select an admissible equilibrium/);
 assert.equal(invalid.plots.has('equilibrium-inference'), false);
 checks += 3;
+
+const capitalization = load('?tab=probability&q0=1.5&q1=-.5&gapError=.03');
+assert.equal(capitalization.read().state.q0, 1.5);
+assert.equal(capitalization.read().state.q1, -.5);
+assert.equal(capitalization.read().state.gapError, .03);
+assert.ok(capitalization.plots.has('capitalization-orders'));
+assert.ok(capitalization.plots.has('capitalization-loss'));
+assert.equal(capitalization.location.searchParams.get('gapError'), '0.03');
+checks += 6;
+
+const robust = load(`?tab=allocation&allocationMode=uniform&rho=${model.RHO_C}&branch=shallow&budget=768`);
+assert.equal(robust.read().state.allocationMode, 'uniform');
+assert.equal(robust.read().scenario.allocation.valid, false);
+assert.equal(robust.read().scenario.robustAllocation.valid, true);
+assert.ok(robust.plots.has('allocation-uniform-counts'));
+assert.ok(robust.plots.has('allocation-uniform-bound'));
+assert.equal(robust.location.searchParams.get('allocationMode'), 'uniform');
+assert.equal(robust.read().scenario.robustAllocation.states.reduce((sum, s) => sum + s.optimal, 0), 768);
+checks += 7;
+
+const zeroCap = load('?tab=allocation&allocationMode=uniform&cap=0');
+assert.equal(zeroCap.read().scenario.robustAllocation.totals.uniform, 0);
+assert.equal(zeroCap.read().scenario.robustAllocation.totals.oracle, 0);
+assert.doesNotMatch(zeroCap.element('results').innerHTML, /(?:NaN|Infinity)/);
+checks += 3;
+
+const tracking = load('?tab=tracking&filterGain=.4&trackingScale=1.2&trackingDays=120&trackingReplications=100&seed=23');
+assert.equal(tracking.read().tab, 'tracking');
+assert.equal(tracking.read().state.filterGain, .4);
+assert.equal(tracking.read().state.trackingDays, 120);
+assert.equal(tracking.read().scenario.tracking.replications, 100);
+assert.equal(tracking.location.searchParams.get('trackingScale'), '1.2');
+for (const chart of ['tracking-paths','tracking-daily','tracking-metrics','tracking-endpoints']) {
+  assert.ok(tracking.plots.has(chart), `${chart}: state must produce chart data`);
+  checks++;
+}
+for (const series of tracking.plots.get('tracking-paths').series) {
+  assert.equal(series.data[0].x, 0, 'Cumulative paths share a fixed-origin anchor');
+  assert.equal(series.data[0].y, 0);
+  checks += 2;
+}
+checks += 5;
+
+const sanitizedTracking = load('?tab=tracking&filterGain=0&trackingScale=-1&trackingDays=Infinity&trackingReplications=1');
+assert.equal(sanitizedTracking.read().state.filterGain, .02);
+assert.equal(sanitizedTracking.read().state.trackingScale, 0);
+assert.equal(sanitizedTracking.read().state.trackingDays, model.DEFAULTS.trackingDays);
+assert.equal(sanitizedTracking.read().state.trackingReplications, 50);
+assert.equal(sanitizedTracking.read().scenario.tracking.metrics.dailyRmse.sequential,
+  sanitizedTracking.read().scenario.tracking.metrics.dailyRmse.zero,
+  'At zero scale the forecast agrees exactly with the zero benchmark');
+assert.doesNotMatch(sanitizedTracking.element('results').innerHTML, /(?:NaN|Infinity)/);
+checks += 6;
 
 console.log(`${checks} application-state and plotted-data checks passed.`);

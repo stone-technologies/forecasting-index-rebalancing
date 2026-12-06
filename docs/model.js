@@ -7,6 +7,8 @@ export const DEFAULTS = Object.freeze({
   noise: false, noiseFraction: 0.02, rhoGap: 0.001,
   error0: 0.02, error1: 0, omega: 0, cap: 0.25,
   budget: 6144, pilot: 32, seed: 20261202, draws: 4000,
+  q0: 1, q1: 1, gapError: 0.01, allocationMode: 'fixed',
+  filterGain: 0.2, trackingScale: 1, trackingDays: 60, trackingReplications: 400,
 });
 
 const RANK_GAPS = [-1.2, -0.75, -0.3, 0.15, 0.6, 1.05];
@@ -219,11 +221,16 @@ export function loss({cf,delta0,delta1,omega=0,cap}) {
   requireFinite(delta0,delta1,omega,cap);
   if (cap<0) throw new RangeError('Correction limit must be nonnegative.');
   if (cf.noisy && (delta1!==0 || omega!==0)) return {valid:false,reason:'The noisy experiment holds later inputs exact.'};
-  if (!cf.valid || cf.H<=1e-12 || cf.status==='Non-strict boundary') return {valid:false};
+  if (!cf.valid || (cf.H<0 && cf.status!=='Non-strict boundary')) return {valid:false};
   const e0=-delta0+(cf.tau-1)*delta1+cf.F*omega;
   const later=delta1*delta1/(2*cf.h);
-  return {valid:true,e0,later,correction:-e0/cf.H,cappedCorrection:clamp(-e0/cf.H,-cap,cap),
-    unrestricted:e0*e0/(2*cf.H)+later,bounded:boundedGain(e0,cf.H,cap)+later,capBound:cap*Math.abs(e0)+later};
+  const boundary=cf.status==='Non-strict boundary';
+  const H=boundary?0:cf.H;
+  const correction=H>0?-e0/H:e0===0?0:null;
+  return {valid:true,boundary,e0,later,correction,
+    cappedCorrection:H>0?clamp(correction,-cap,cap):-Math.sign(e0)*cap,
+    unrestricted:H>0?e0*e0/(2*H)+later:e0===0?later:null,
+    bounded:boundedGain(e0,H,cap)+later,capBound:cap*Math.abs(e0)+later};
 }
 
 export function lossCurve({cf,delta0,delta1,omega=0,cap,points=101}) {
@@ -232,7 +239,7 @@ export function lossCurve({cf,delta0,delta1,omega=0,cap,points=101}) {
   const span=Math.max(cap*1.5,Math.min(100,Math.abs(result.correction)*1.2),0.01);
   return Array.from({length:points},(_,i)=>{
     const x=-span+2*span*i/(points-1);
-    return {x,y:-result.e0*x-cf.H*x*x/2+result.later};
+    return {x,y:-result.e0*x-(result.boundary?0:cf.H)*x*x/2+result.later};
   });
 }
 
@@ -278,10 +285,11 @@ export function expectedBoundedGain(n,p,loading,cap,H) {
 }
 
 export function samplingCurve({cf,p,cap,loading=1}) {
-  if(!cf.valid || cf.H<=1e-12) return [];
+  if(!cf.valid || (cf.H<0 && cf.status!=='Non-strict boundary')) return [];
+  const H=cf.status==='Non-strict boundary'?0:cf.H;
   const counts=[4,8,16,32,64,128,256,512,1024,2048,4096,8192,16384];
-  return counts.map(n=>({n,expectedBounded:expectedBoundedGain(n,p,loading,cap,cf.H),
-    unrestricted:loading*loading*p*(1-p)/(2*cf.H*n),
+  return counts.map(n=>({n,expectedBounded:expectedBoundedGain(n,p,loading,cap,H),
+    unrestricted:H>0?loading*loading*p*(1-p)/(2*H*n):null,
     worstBranch:cap*Math.abs(loading)*binomialAbsoluteError(n,p),
     envelope:cap*Math.abs(loading)*Math.sqrt(p*(1-p)/n)}));
 }
@@ -331,8 +339,132 @@ export function allocation({cf,budget=6144,pilot=32,seed=20261202}) {
     continuousCurrentShare:1/(1+Math.sqrt((1-cf.tau)**2+cf.H/cf.h))};
 }
 
+/** Mean orders solve the public two-by-two system, without division by H. */
+export function meanOrders(cf,alpha0,meanAlpha1,means=[0.3,-0.2]) {
+  requireFinite(alpha0,meanAlpha1,...means);
+  if(means.length!==2 || !cf.valid || Math.abs(cf.Mplus*cf.Mminus)<1e-14) {
+    throw new RangeError('Mean orders require a verified nonsingular assessment and two inventory means.');
+  }
+  const rhs=means.map((m,i)=>alpha0-cf.F*meanAlpha1-cf.P*m-cf.Q*means[1-i]);
+  return rhs.map((value,i)=>(cf.mean_diag*value-cf.mean_off*rhs[1-i])/(cf.Mplus*cf.Mminus));
+}
+
+/** A stored gap error changes the current coefficient and the later mean together. */
+export function capitalizationExperiment({cf,gap,days,vol,q0=1,q1=1,gapError=0.01,cap=0.25}) {
+  requireFinite(gap,days,vol,q0,q1,gapError,cap);
+  const p=inclusionProbability(gap,days,vol),pHat=inclusionProbability(gap+gapError,days,vol);
+  const base={p,pHat,deltaP:p-pHat,q0,q1,gapError,inventoryMeans:[0.3,-0.2]};
+  if(!cf.valid || cf.noisy) return {...base,valid:false,
+    reason:cf.noisy?'The coupled current and conditional-mean correction is demonstrated in the noiseless separating game.':'Choose a verified equilibrium to translate this probability error into trading costs.',
+    meanCurves:[],curve:[]};
+  const chi=cf.F*q1-q0;
+  const gainFor=(probability,estimate)=>loss({cf,delta0:q0*(probability-estimate),delta1:0,
+    omega:q1*(probability-estimate),cap});
+  const gain=gainFor(p,pHat);
+  const exactMeanOrders=meanOrders(cf,q0*p,q1*p);
+  const estimatedMeanOrders=meanOrders(cf,q0*pHat,q1*pHat);
+  const scale=vol*Math.sqrt(days/252);
+  const sharpProbabilityError=scale>0?2*normalCdf(Math.abs(gapError)/(2*scale))-1:Number(gapError!==0);
+  const sharp=gainFor(sharpProbabilityError,0);
+  return {...base,valid:true,chi,exactMeanOrders,estimatedMeanOrders,
+    meanOrderChange:exactMeanOrders[0]-estimatedMeanOrders[0],
+    meanCurves:Array.from({length:101},(_,i)=>{const probability=i/100;
+      const [c1,c2]=meanOrders(cf,q0*probability,q1*probability);return {p:probability,c1,c2};}),
+    coupledGain:gain.unrestricted,boundedGain:gain.bounded,correction:gain.correction,
+    cappedCorrection:gain.cappedCorrection,residual:gain.e0,boundary:gain.boundary,
+    sharpProbabilityError,sharpBoundedGain:sharp.bounded,sharpUnrestrictedGain:sharp.unrestricted,
+    curve:Array.from({length:161},(_,i)=>{const D=-0.3+0.6*i/160;
+      const probability=inclusionProbability(D,days,vol),estimate=inclusionProbability(D+gapError,days,vol);
+      const result=gainFor(probability,estimate);
+      return {gap:D,p:probability,probabilityError:probability-estimate,gain:result.unrestricted,bounded:result.bounded};})};
+}
+
+/** Convex integer allocation for the variance-based near-critical envelope. */
+export function robustAllocation({budget=6144,cap=0.25}={}) {
+  requireFinite(budget,cap);
+  budget=Math.round(budget);
+  if(budget<6 || budget>200000 || cap<0) return {valid:false,states:[],reason:'At least six draws and a nonnegative correction cap are required.'};
+  const loadings=[0.25,0.5,1,1,2,3],states=RANK_PROBABILITIES.map((p,j)=>({
+    name:`R${j+1}`,p,loading:loadings[j],mass:1/6,cap,
+    a:cap*Math.abs(loadings[j])*Math.sqrt(p*(1-p))/6,
+  }));
+  const uniform=integerAllocation(states.map(()=>1),budget);
+  const optimum=states.map(()=>1);
+  if(cap===0) optimum.splice(0,optimum.length,...uniform);
+  else for(let draw=6;draw<budget;draw++) {
+    let best=0,maximum=-Infinity;
+    for(let j=0;j<states.length;j++) {
+      const marginal=states[j].a*(1/Math.sqrt(optimum[j])-1/Math.sqrt(optimum[j]+1));
+      if(marginal>maximum){maximum=marginal;best=j;}
+    }
+    optimum[best]++;
+  }
+  const totalPower=states.reduce((sum,s)=>sum+s.a**(2/3),0);
+  states.forEach((s,j)=>Object.assign(s,{equal:uniform[j],optimal:optimum[j],
+    continuous:totalPower>0?budget*s.a**(2/3)/totalPower:budget/6}));
+  const bound=counts=>states.reduce((sum,s,j)=>sum+s.a/Math.sqrt(counts[j]),0);
+  const totals={uniform:bound(uniform),oracle:bound(optimum)};
+  return {valid:true,states,totals,ratio:totals.uniform>0?totals.oracle/totals.uniform:null,
+    continuousBound:totalPower**1.5/Math.sqrt(budget),budget,exponent:2/3,
+    objective:'Known-probability uniform near-critical upper bound; current-only errors, independent state draws.'};
+}
+
+function correlation(xs,ys) {
+  const mx=xs.reduce((a,b)=>a+b,0)/xs.length,my=ys.reduce((a,b)=>a+b,0)/ys.length;
+  let xx=0,yy=0,xy=0;
+  for(let i=0;i<xs.length;i++){const x=xs[i]-mx,y=ys[i]-my;xx+=x*x;yy+=y*y;xy+=x*y;}
+  return xx>0&&yy>0?xy/Math.sqrt(xx*yy):null;
+}
+
+/** An IID martingale null separates cumulative tracking from advance prediction. */
+export function trackingExperiment({seed=20261202,filterGain=0.2,trackingScale=1,
+  trackingDays=60,trackingReplications=400}={}) {
+  requireFinite(seed,filterGain,trackingScale,trackingDays,trackingReplications);
+  const days=Math.round(trackingDays),replications=Math.round(trackingReplications);
+  if(filterGain<=0 || filterGain>1 || trackingScale<0 || days<2 || days>252 || replications<2 || replications>2000) {
+    throw new RangeError('Tracking requires 0 < filter gain ≤ 1, nonnegative scale, 2–252 sessions, and 2–2,000 independent cycles.');
+  }
+  const rng=randomGenerator((seed>>>0)^0xA341316C),k=filterGain,g=trackingScale;
+  const daily={zero:0,sequential:0,fixed:0},path={zero:0,sequential:0,fixed:0},endpoint={zero:0,sequential:0,fixed:0};
+  const paths=[],endReal=[],endSequential=[],endFixed=[];
+  let identityError=0;
+  for(let cycle=0;cycle<replications;cycle++) {
+    const originReturn=rng.normal(),originState=k*originReturn;
+    let state=originState,realized=0,sequential=0,fixed=0;
+    const points=[{t:0,return:null,forecast:null,fixedForecast:null,realized:0,sequential:0,fixed:0,zero:0,state}];
+    for(let t=1;t<=days;t++) {
+      // Form both forecasts before sampling this return. Only the sequential state updates afterward.
+      const forecast=g*state,fixedForecast=g*originState,ret=rng.normal();
+      realized+=ret;sequential+=forecast;fixed+=fixedForecast;
+      daily.zero+=ret*ret;daily.sequential+=(ret-forecast)**2;daily.fixed+=(ret-fixedForecast)**2;
+      path.zero+=realized*realized;path.sequential+=(realized-sequential)**2;path.fixed+=(realized-fixed)**2;
+      state=(1-k)*state+k*ret;
+      identityError=Math.max(identityError,Math.abs(sequential-g*(realized-(state-originState)/k)));
+      points.push({t,return:ret,forecast,fixedForecast,realized,sequential,fixed,zero:0,state});
+    }
+    endpoint.zero+=realized*realized;endpoint.sequential+=(realized-sequential)**2;endpoint.fixed+=(realized-fixed)**2;
+    endReal.push(realized);endSequential.push(sequential);endFixed.push(fixed);
+    paths.push({cycle,originReturn,originState,points});
+  }
+  const rmse=(sums,denominator)=>Object.fromEntries(Object.entries(sums).map(([name,sum])=>[name,Math.sqrt(sum/denominator)]));
+  let varianceSum=0;
+  for(let t=1;t<=days;t++) varianceSum+=k/(2-k)*(1-(1-k)**(2*t));
+  const metrics={dailyRmse:rmse(daily,days*replications),pathRmse:rmse(path,days*replications),
+    endpointRmse:rmse(endpoint,replications),endpointCorrelation:correlation(endReal,endSequential),
+    fixedEndpointCorrelation:correlation(endReal,endFixed),dailyR2:1-daily.sequential/daily.zero,
+    pathR2:1-path.sequential/path.zero};
+  return {paths,representative:paths[0],metrics,
+    expectedDailyRmse:{zero:1,sequential:Math.sqrt(1+g*g*varianceSum/days),fixed:Math.sqrt(1+g*g*k*k)},
+    identityError,filterGain:k,scale:g,days,replications,seed,
+    fixedOriginRule:'Constant origin state: every future forecast equals scale × filterGain × the observed origin return.',
+    returnLaw:'Independent standard Gaussian returns; the true conditional mean of every future return is zero.',
+    endpointPairs:endReal.map((realized,i)=>({realized,sequential:endSequential[i],fixed:endFixed[i]}))};
+}
+
 let probabilityCache=null;
 let curveCache=null;
+let trackingCache=null;
+let robustCache=null;
 
 /** Assemble view data. Every stochastic series is synthetic and seed-controlled. */
 export function computeScenario(input={}) {
@@ -367,7 +499,7 @@ export function computeScenario(input={}) {
   }
   const equilibriumView={...cf,coefficients:coefficientsTable,curves:curveCache.value};
   const rawLoss=loss({cf,delta0:state.error0,delta1:state.error1,omega:state.omega,cap:state.cap});
-  let forecast={...rawLoss,unbounded:rawLoss.unrestricted,lambda:rawLoss.valid?1/(2*cf.H):null,curve:[],sensitivity:[],sampling:[]};
+  let forecast={...rawLoss,unbounded:rawLoss.unrestricted,lambda:rawLoss.valid&&!rawLoss.boundary?1/(2*cf.H):null,curve:[],sensitivity:[],sampling:[]};
   if(rawLoss.valid) {
     forecast.curve=Array.from({length:121},(_,i)=>{
       const error=-0.20+0.40*i/120;
@@ -387,5 +519,12 @@ export function computeScenario(input={}) {
     equal:s.uniform,optimal:s.oracle,pilot:s.allocated,pilotProbability:s.estimate})),
     equalLoss:rawAllocation.totals?.uniform??null,optimalLoss:rawAllocation.totals?.oracle??null,pilotLoss:rawAllocation.totals?.pilot??null,
     saving:rawAllocation.valid?1-rawAllocation.ratios.pilot:null,pilotCost:rawAllocation.pilotBudget??12*state.pilot};
-  return {state,probability,equilibrium:equilibriumView,forecast,allocation:allocationView};
+  const capitalization=capitalizationExperiment({cf,gap:state.gap,days:state.days,vol:state.vol,
+    q0:state.q0,q1:state.q1,gapError:state.gapError,cap:state.cap});
+  const trackingKey=JSON.stringify([state.seed,state.filterGain,state.trackingScale,state.trackingDays,state.trackingReplications]);
+  if(!trackingCache || trackingCache.key!==trackingKey) trackingCache={key:trackingKey,value:trackingExperiment(state)};
+  const robustKey=JSON.stringify([state.budget,state.cap]);
+  if(!robustCache || robustCache.key!==robustKey) robustCache={key:robustKey,value:robustAllocation(state)};
+  return {state,probability,equilibrium:equilibriumView,forecast,allocation:allocationView,
+    capitalization,tracking:trackingCache.value,robustAllocation:robustCache.value};
 }

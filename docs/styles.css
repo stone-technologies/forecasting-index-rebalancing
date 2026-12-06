@@ -119,7 +119,7 @@ main:focus { outline: none; }
 .metric-note { color: var(--muted); font-size: 11px; line-height: 1.5; margin-top: 9px; }
 .section-label { display: flex; align-items: center; gap: 12px; margin: 38px 0 17px; color: #556e62; font-size: 10px; font-weight: 650; text-transform: uppercase; letter-spacing: .14em; }
 .section-label::after { content: ""; flex: 1; height: 1px; background: var(--line); }
-.experiment-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 17px; }
+.experiment-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 17px; }
 .experiment-card { display: flex; flex-direction: column; text-align: left; position: relative; padding: 23px 23px 21px; border: 1px solid var(--line); border-radius: 13px; background: var(--surface); color: var(--ink); transition: border-color .2s, transform .2s, box-shadow .2s; }
 button.experiment-card, a.experiment-card { text-decoration: none; }
 button.experiment-card:hover, a.experiment-card:hover { border-color: #a4c3af; transform: translateY(-3px); box-shadow: var(--shadow); }
@@ -299,6 +299,14 @@ details p { color: var(--muted); font-size: 12px; line-height: 1.8; }
 .chart-tooltip b { font: 600 11px var(--mono); margin-left: auto; padding-left: 7px; }
 .chart-tooltip small { display: block; padding-top: 6px; margin-top: 5px; border-top: 1px solid var(--line); color: var(--muted); font-size: 9px; }
 
+.connected-section { margin-top: 42px; padding-top: 28px; border-top: 1px solid var(--line); }
+.mechanism-flow { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin: 20px 0; }
+.mechanism-flow > div { min-width: 0; padding: 16px 14px; border: 1px solid var(--line); border-radius: 10px; background: #f0f5ee; }
+.mechanism-flow span { display: block; color: var(--teal); font: 9px var(--mono); margin-bottom: 12px; }
+.mechanism-flow strong { display: block; color: var(--ink); font: 19px/1.4 var(--serif); margin-bottom: 8px; overflow-wrap: anywhere; }
+.mechanism-flow small { display: block; color: var(--muted); font-size: 10px; line-height: 1.6; }
+.loading-description { max-width: 480px; margin: 0 auto; color: var(--muted); font-size: 13px; }
+
 @media (min-width: 1350px) {
   .site-shell { padding-left: 56px; padding-right: 56px; }
   .workspace { grid-template-columns: 282px minmax(0, 1fr); gap: 28px; }
@@ -307,6 +315,7 @@ details p { color: var(--muted); font-size: 12px; line-height: 1.8; }
   .results .metric-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 1150px) {
+  .mechanism-flow { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .site-shell { padding-left: 28px; padding-right: 28px; }
   .hero-copy { padding: 35px 30px; }
   .hero-visual { padding: 22px 18px; }
@@ -317,6 +326,7 @@ details p { color: var(--muted); font-size: 12px; line-height: 1.8; }
   .results .metric-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .chart-grid.two, .chart-grid.three { grid-template-columns: minmax(0, 1fr); }
   .experiment-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .experiment-card:last-child { grid-column: 1 / -1; }
   .experiment-card { min-height: 230px; }
   .site-footer { grid-template-columns: 1fr 1.3fr auto; gap: 25px; }
 }
@@ -449,6 +459,7 @@ details p { color: var(--muted); font-size: 12px; line-height: 1.8; }
   #share { padding-left: 9px; padding-right: 9px; }
 }
 @media (max-width: 370px) {
+  .mechanism-flow { grid-template-columns: minmax(0, 1fr); }
   .site-shell { padding-left: 14px; padding-right: 14px; }
   .header-right .synthetic-badge { max-width: 105px; white-space: normal; font-size: 8px; }
   .brand-words strong { font-size: 9px; }

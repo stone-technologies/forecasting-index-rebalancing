@@ -29,7 +29,8 @@
         <button class="tab" type="button" id="tab-equilibrium" role="tab" data-tab="equilibrium" aria-selected="false" aria-controls="panel-equilibrium" tabindex="-1"><span class="tab-number">02</span>Equilibrium</button>
         <button class="tab" type="button" id="tab-forecast" role="tab" data-tab="forecast" aria-selected="false" aria-controls="panel-forecast" tabindex="-1"><span class="tab-number">03</span>Forecast loss</button>
         <button class="tab" type="button" id="tab-allocation" role="tab" data-tab="allocation" aria-selected="false" aria-controls="panel-allocation" tabindex="-1"><span class="tab-number">04</span>Simulation budget</button>
-        <button class="tab" type="button" id="tab-methods" role="tab" data-tab="methods" aria-selected="false" aria-controls="panel-methods" tabindex="-1"><span class="tab-number">05</span>Methods</button>
+        <button class="tab" type="button" id="tab-tracking" role="tab" data-tab="tracking" aria-selected="false" aria-controls="panel-tracking" tabindex="-1"><span class="tab-number">05</span>Tracking vs prediction</button>
+        <button class="tab" type="button" id="tab-methods" role="tab" data-tab="methods" aria-selected="false" aria-controls="panel-methods" tabindex="-1"><span class="tab-number">06</span>Methods</button>
       </nav>
 
       <section class="scenario-toolbar" aria-label="Scenario settings">
@@ -46,7 +47,7 @@
 
       <div id="app-error" class="notice warning" role="alert" hidden></div>
       <main id="app" role="tabpanel" aria-labelledby="tab-overview" tabindex="-1" aria-live="off">
-        <div class="loading-state"><span class="loading-mark" aria-hidden="true"></span><p>Preparing the simulation…</p></div>
+        <div class="loading-state"><span class="loading-mark" aria-hidden="true"></span><p>Preparing the simulation…</p><p class="loading-description">Capitalization probabilities, private inventories, forecast costs, and the difference between tracking and prediction.</p></div>
       </main>
       <noscript><div class="notice warning">This interactive companion needs JavaScript to calculate its simulations. Enable JavaScript, or read the <a href="https://github.com/stone-technologies/forecasting-index-rebalancing/blob/main/docs/methodology.md">model and methodology</a>.</div></noscript>
 
@@ -57,6 +58,6 @@
       </footer>
     </div>
     <div id="toast" class="toast" role="status" aria-live="polite" aria-atomic="true"></div>
-    <script type="module" src="./app.js"></script>
+    <script type="module" src="./bootstrap.js"></script>
   </body>
 </html>

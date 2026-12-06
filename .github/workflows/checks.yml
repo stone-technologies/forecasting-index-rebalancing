@@ -10,6 +10,7 @@ permissions:
 
 jobs:
   browser-model:
+    timeout-minutes: 10
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
@@ -17,6 +18,7 @@ jobs:
         with:
           node-version: "22"
       - run: node tests/check_browser_model.mjs
+      - run: node tests/check_paper_experiments.mjs
       - run: node tests/check_demo_state.mjs
       - name: Install browser test dependency
         run: npm install --no-save playwright@1.62.1
@@ -27,7 +29,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: browser-checks
+          name: browser-checks-${{ github.run_attempt }}
           path: build/browser
           if-no-files-found: warn
 
@@ -48,7 +50,7 @@ jobs:
       - run: python reproduce.py --quick --output build
       - uses: actions/upload-artifact@v4
         with:
-          name: reproduction-python-${{ matrix.python-version }}
+          name: reproduction-python-${{ matrix.python-version }}-${{ github.run_attempt }}
           path: |
             build/results
             build/figures

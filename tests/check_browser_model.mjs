@@ -122,7 +122,9 @@ checks += 2;
 const critical = model.equilibrium({ rho: model.RHO_C, branch: 'shallow' });
 const criticalLoss = model.loss({ cf: critical, delta0: 0.01, delta1: 0, cap: 0.25 });
 assert.equal(critical.valid, true, 'The non-strict critical profile is an equilibrium');
-assert.equal(criticalLoss.valid, false, 'Strict loss panels must not divide by boundary curvature');
+assert.equal(criticalLoss.valid, true, 'Bounded loss remains defined at the critical profile');
+assert.equal(criticalLoss.unrestricted, null, 'Unrestricted gain is unbounded for a nonzero critical residual');
+close(criticalLoss.bounded,0.0025,'Critical bounded result');
 close(model.boundedGain(-0.01, 0, 0.25), 0.0025, 'Critical bounded gain', 1e-10, 1e-12);
 close(model.boundedGain(0, 0, 0.25), 0, 'Zero bounded loss at the boundary');
 checks += 2;
@@ -133,12 +135,14 @@ for (const noise of [false, true]) {
     noiseFraction: 0.10, draws: 400,
   });
   assert.equal(boundary.equilibrium.status, 'Non-strict boundary');
-  assert.equal(boundary.forecast.valid, false);
+  assert.equal(boundary.forecast.valid, true);
   assert.equal(boundary.forecast.lambda, null,
     'Rounding at zero curvature must not produce a spurious finite sensitivity');
   assert.equal(boundary.equilibrium.signalGain, null);
-  assert.equal(boundary.forecast.unbounded, undefined);
-  assert.deepEqual(boundary.forecast.curve, []);
+  assert.equal(boundary.forecast.unbounded, null);
+  assert.ok(boundary.forecast.curve.length>0);
+  close(boundary.forecast.bounded,boundary.state.cap*Math.abs(boundary.state.error0),
+    'Boundary view exposes the exact finite-correction envelope');
   checks += 6;
 }
 

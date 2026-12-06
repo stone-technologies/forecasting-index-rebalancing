@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { resolve } from 'node:path';
 import { chromium } from 'playwright';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
-const output = new URL('../build/browser/', import.meta.url);
+const output = process.env.DEMO_OUTPUT
+  ? pathToFileURL(`${resolve(root, process.env.DEMO_OUTPUT)}/`)
+  : new URL('../build/browser/', import.meta.url);
 await mkdir(output, { recursive: true });
 const base = process.env.DEMO_URL || 'http://127.0.0.1:8000';
 const server = process.env.DEMO_URL ? null : spawn('python3', [
@@ -16,7 +19,7 @@ server?.stdout.on('data', chunk => { serverLog += chunk; });
 server?.stderr.on('data', chunk => { serverLog += chunk; });
 let browser, activePage;
 const errors = [], completed = [];
-const tabs = ['overview', 'probability', 'equilibrium', 'forecast', 'allocation', 'methods'];
+const tabs = ['overview', 'probability', 'equilibrium', 'forecast', 'allocation', 'tracking', 'methods'];
 
 async function ready(page, tab) {
   await page.waitForFunction(expected => document.querySelector('#app')?.dataset.panel === expected, tab);
@@ -25,6 +28,10 @@ async function ready(page, tab) {
 
 function captureErrors(page) {
   page.on('pageerror', error => errors.push(error.message));
+  page.on('response', response => {
+    if (response.status() >= 400 && new URL(response.url()).origin === new URL(base).origin)
+      errors.push(`HTTP ${response.status()}: ${response.url()}`);
+  });
   page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
 }
 
@@ -51,11 +58,23 @@ async function selectTab(page, tab) {
 
 try {
   let served = false;
-  for (let i = 0; i < 50; i++) {
-    try { if ((await fetch(base)).ok) { served = true; break; } } catch {}
-    await new Promise(resolve => setTimeout(resolve, 100));
+  const attempts = process.env.DEMO_URL ? 60 : 50;
+  for (let i = 0; i < attempts; i++) {
+    try {
+      const response = await fetch(base);
+      if (response.ok) {
+        if (!process.env.DEMO_REVISION) { served = true; break; }
+        const revisionURL = new URL('deployment.json', base.endsWith('/') ? base : `${base}/`);
+        revisionURL.searchParams.set('revision', process.env.DEMO_REVISION);
+        const deployed = await fetch(revisionURL);
+        if (deployed.ok && (await deployed.json()).revision === process.env.DEMO_REVISION) {
+          served = true; break;
+        }
+      }
+    } catch {}
+    await new Promise(resolve => setTimeout(resolve, process.env.DEMO_URL ? 1000 : 100));
   }
-  assert.ok(served, `Demo server did not start. ${serverLog}`);
+  assert.ok(served, `The requested deployment did not become available. ${serverLog}`);
   browser = await chromium.launch();
   const desktop = await browser.newContext({ viewport: { width: 1440, height: 1000 }, reducedMotion: 'reduce' });
   await desktop.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(base).origin });
@@ -69,6 +88,17 @@ try {
     if (tab !== 'methods') assert.ok(await page.locator('#app svg').count(), `${tab}: missing chart`);
     await inspect(page, `desktop-${tab}`);
   }
+
+  await selectTab(page, 'probability');
+  assert.ok(await page.locator('#capitalization-orders svg').count(), 'Capitalization-to-orders diagram is calculated');
+  assert.ok(await page.locator('#capitalization-loss svg').count(), 'Capitalization-error gain is calculated');
+  const probabilityBefore = await page.locator('#results .metric-grid').first().innerText();
+  await page.locator('#control-gap').focus();
+  await page.locator('#control-gap').press('End');
+  await page.waitForFunction(() => new URL(location.href).searchParams.get('gap') === '0.3');
+  assert.notEqual(await page.locator('#results .metric-grid').first().innerText(), probabilityBefore,
+    'A user changing the capitalization gap must update the experiment');
+  await page.locator('#reset').click();
 
   await selectTab(page, 'forecast');
   const winners = await page.locator('.ranking-card .winner').allTextContents();
@@ -93,8 +123,14 @@ try {
   assert.match(await page.locator('#results').innerText(), /Non-strict boundary/);
   await inspect(page, 'boundary-equilibrium', false);
   await selectTab(page, 'forecast');
-  assert.match(await page.locator('#results').innerText(), /Choose a strict equilibrium/);
+  assert.match(await page.locator('#results').innerText(), /Unbounded/);
+  assert.ok(await page.locator('#forecast-errors svg').count(), 'The finite-cap boundary calculation remains available');
   await inspect(page, 'boundary-forecast', false);
+  await selectTab(page, 'allocation');
+  await page.locator('#control-allocationMode').selectOption('uniform');
+  assert.ok(await page.locator('#results svg').count(), 'Uniform near-boundary allocation remains available at H=0');
+  await inspect(page, 'boundary-uniform-allocation', false);
+  await page.locator('#control-allocationMode').selectOption('fixed');
   await selectTab(page, 'equilibrium');
   await page.locator('[data-preset="inadmissible"]').click();
   assert.match(await page.locator('#equilibrium-inference').innerText(), /Select an admissible equilibrium/);
@@ -109,6 +145,42 @@ try {
   await inspect(page, 'desktop-pilot-overhead');
 
   await page.locator('#reset').click();
+  await selectTab(page, 'tracking');
+  for (const id of ['tracking-paths', 'tracking-daily', 'tracking-metrics', 'tracking-endpoints'])
+    assert.ok(await page.locator(`#${id} svg`).count(), `${id}: missing tracking calculation`);
+  await page.locator('#control-filterGain').focus();
+  await page.locator('#control-filterGain').press('Home');
+  await page.waitForFunction(() => new URL(location.href).searchParams.get('filterGain') === '0.02');
+  await inspect(page, 'tracking-slow-filter', false);
+  await page.locator('#control-filterGain').press('End');
+  await page.waitForFunction(() => new URL(location.href).searchParams.get('filterGain') === '1');
+  await inspect(page, 'tracking-maximum-gain', false);
+  await page.locator('#control-trackingScale').focus();
+  await page.locator('#control-trackingScale').press('Home');
+  await page.waitForFunction(() => new URL(location.href).searchParams.get('trackingScale') === '0');
+  await inspect(page, 'tracking-zero-scale', false);
+  await page.locator('#reset').click();
+  await page.locator('#control-trackingDays').selectOption('120');
+  const trackingMetrics = await page.locator('#results .metric-grid').first().innerText();
+  const trackingURL = page.url();
+  const trackingRoundtrip = await desktop.newPage();
+  captureErrors(trackingRoundtrip);
+  await trackingRoundtrip.goto(trackingURL);
+  await ready(trackingRoundtrip, 'tracking');
+  assert.equal(await trackingRoundtrip.locator('#control-trackingDays').inputValue(), '120');
+  assert.equal(await trackingRoundtrip.locator('#results .metric-grid').first().innerText(), trackingMetrics);
+  await trackingRoundtrip.close();
+  const trackingDownloadPromise = page.waitForEvent('download');
+  await page.locator('#export').click();
+  const trackingDownload = await trackingDownloadPromise;
+  const trackingCSVPath = fileURLToPath(new URL('tracking-scenario.csv', output));
+  await trackingDownload.saveAs(trackingCSVPath);
+  const trackingCSV = await readFile(trackingCSVPath, 'utf8');
+  assert.match(trackingCSV, /tracking,/);
+  assert.doesNotMatch(trackingCSV, /(?:NaN|Infinity)/);
+  await inspect(page, 'tracking-shared-export', false);
+
+  await page.locator('#reset').click();
   await selectTab(page, 'probability');
   await page.locator('#seed').fill('424242');
   await page.locator('#seed').press('Tab');
@@ -119,13 +191,13 @@ try {
   assert.equal(shared, page.url());
   assert.equal(new URL(shared).searchParams.get('seed'), '424242');
   assert.equal(new URL(shared).searchParams.get('draws'), '1000');
-  const metrics = await page.locator('#results .metric-grid').innerText();
+  const metrics = await page.locator('#results .metric-grid').first().innerText();
   const roundtrip = await desktop.newPage();
   captureErrors(roundtrip);
   await roundtrip.goto(shared);
   await ready(roundtrip, 'probability');
   assert.equal(await roundtrip.locator('#seed').inputValue(), '424242');
-  assert.equal(await roundtrip.locator('#results .metric-grid').innerText(), metrics);
+  assert.equal(await roundtrip.locator('#results .metric-grid').first().innerText(), metrics);
   await roundtrip.close();
   const downloadPromise = page.waitForEvent('download');
   await page.locator('#export').click();
@@ -140,6 +212,17 @@ try {
   assert.match(csv, /probability,terminal_gap,1000,/);
   assert.doesNotMatch(csv, /(?:NaN|Infinity)/);
   await inspect(page, 'shared-synthetic-scenario', false);
+  const failedLoad = await desktop.newPage();
+  await failedLoad.route('**/app.js', route => route.abort());
+  await failedLoad.goto(base);
+  await failedLoad.locator('#app-error').waitFor({ state: 'visible' });
+  assert.ok((await failedLoad.locator('#app-error').innerText()).trim().length > 30,
+    'A failed application download must provide a useful recovery message');
+  await failedLoad.unroute('**/app.js');
+  await failedLoad.reload();
+  await ready(failedLoad, 'overview');
+  completed.push('startup-failure-recovery');
+  await failedLoad.close();
   await desktop.close();
 
   const mobile = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true,
@@ -151,11 +234,11 @@ try {
   await ready(phone, 'overview');
   for (const tab of tabs) {
     await selectTab(phone, tab);
-    await inspect(phone, `mobile-${tab}`, ['overview', 'forecast'].includes(tab));
+    await inspect(phone, `mobile-${tab}`, ['overview', 'forecast', 'tracking'].includes(tab));
   }
   await mobile.close();
   await writeFile(new URL('report.json', output), JSON.stringify({ status: 'passed', checks: completed, browserErrors: errors }, null, 2));
-  console.log(`Browser smoke checks passed: ${completed.length} views, responsive layout, safe boundaries, share roundtrip, and CSV export.`);
+  console.log(`Browser smoke checks passed: ${completed.length} views, responsive layout, safe boundaries, controls, startup recovery, scenario roundtrips, and CSV exports.`);
 } catch (error) {
   if (activePage && !activePage.isClosed()) {
     await activePage.screenshot({ path: fileURLToPath(new URL('failure.png', output)), fullPage: true }).catch(() => {});

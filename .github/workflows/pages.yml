@@ -6,6 +6,7 @@ on:
     paths:
       - "docs/**"
       - "tests/check_browser_model.mjs"
+      - "tests/check_paper_experiments.mjs"
       - "tests/check_demo_state.mjs"
       - "tests/smoke_demo.mjs"
       - "tests/fixtures.json"
@@ -14,6 +15,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
   pages: write
   id-token: write
 
@@ -23,6 +25,9 @@ concurrency:
 
 jobs:
   deploy:
+    timeout-minutes: 12
+    env:
+      PAGES_ARTIFACT: github-pages-${{ github.run_id }}-${{ github.run_attempt }}
     runs-on: ubuntu-22.04
     environment:
       name: github-pages
@@ -34,6 +39,8 @@ jobs:
           node-version: "22"
       - name: Check numerical model
         run: node tests/check_browser_model.mjs
+      - name: Check the paper experiments
+        run: node tests/check_paper_experiments.mjs
       - name: Check application state
         run: node tests/check_demo_state.mjs
       - name: Check site entry point
@@ -47,13 +54,51 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: browser-preview
+          name: browser-preview-${{ github.run_attempt }}
           path: build/browser
           if-no-files-found: warn
       - uses: actions/configure-pages@v5
+      - name: Identify the deployment
+        run: |
+          node -e "require('fs').writeFileSync('docs/deployment.json', JSON.stringify({revision: process.env.GITHUB_SHA}))"
       - uses: actions/upload-pages-artifact@v3
         with:
+          name: ${{ env.PAGES_ARTIFACT }}
           path: docs
+      - name: Wait for the published artifact to be discoverable
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for attempt in $(seq 1 24); do
+            count=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100" \
+              --jq ".artifacts | map(select(.name == \"$PAGES_ARTIFACT\" and .expired == false)) | length")
+            if [ "$count" = 1 ]; then
+              echo "Pages artifact is ready for deployment."
+              exit 0
+            fi
+            if [ "$count" -gt 1 ]; then
+              echo "::error::The deployment artifact name is not unique."
+              exit 1
+            fi
+            echo "Waiting for artifact metadata ($attempt/24)."
+            sleep 5
+          done
+          echo "::error::The uploaded artifact did not become available within two minutes."
+          exit 1
       - name: Deploy
         id: deployment
         uses: actions/deploy-pages@v4
+        with:
+          artifact_name: ${{ env.PAGES_ARTIFACT }}
+      - name: Verify the published site
+        env:
+          DEMO_URL: ${{ steps.deployment.outputs.page_url }}
+          DEMO_REVISION: ${{ github.sha }}
+          DEMO_OUTPUT: build/live-browser
+        run: node tests/smoke_demo.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: live-browser-${{ github.run_attempt }}
+          path: build/live-browser
+          if-no-files-found: warn
