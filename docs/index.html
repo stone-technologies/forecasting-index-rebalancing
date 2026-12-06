@@ -4,8 +4,8 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="#173e43">
-    <meta name="description" content="Explore Forecasting Index Rebalancing with Private Inventories: an interactive research companion with simulated capitalization paths, equilibrium inference, forecast losses, and simulation allocation.">
-    <title>Index Rebalancing — Interactive Research Companion</title>
+    <meta name="description" content="Simulated index rebalances, constituent flows, private-inventory trading, and parameter estimation.">
+    <title>Index Rebalance Simulation</title>
     <link rel="icon" type="image/svg+xml" href="./favicon.svg">
     <link rel="stylesheet" href="./styles.css">
   </head>
@@ -14,8 +14,7 @@
     <div class="site-shell">
       <header class="site-header">
         <a class="brand" href="./" aria-label="Index Rebalancing, home">
-          <span class="brand-symbol" aria-hidden="true">IR<span></span></span>
-          <span class="brand-words"><strong>INDEX REBALANCING</strong><span>A research companion</span></span>
+          <span class="brand-words"><strong>Forecasting Index Rebalancing</strong><span>Khizar Qureshi · Jose Blanchet</span></span>
         </a>
         <div class="header-right">
           <span class="synthetic-badge"><span aria-hidden="true"></span>Simulated data only</span>
@@ -23,20 +22,21 @@
         </div>
       </header>
 
-      <nav class="tab-bar" aria-label="Research experiments" role="tablist">
-        <button class="tab active" type="button" id="tab-overview" role="tab" data-tab="overview" aria-selected="true" aria-controls="panel-overview" tabindex="0"><span class="tab-number">00</span>Overview</button>
-        <button class="tab" type="button" id="tab-probability" role="tab" data-tab="probability" aria-selected="false" aria-controls="panel-probability" tabindex="-1"><span class="tab-number">01</span>Probability</button>
-        <button class="tab" type="button" id="tab-equilibrium" role="tab" data-tab="equilibrium" aria-selected="false" aria-controls="panel-equilibrium" tabindex="-1"><span class="tab-number">02</span>Equilibrium</button>
-        <button class="tab" type="button" id="tab-forecast" role="tab" data-tab="forecast" aria-selected="false" aria-controls="panel-forecast" tabindex="-1"><span class="tab-number">03</span>Forecast loss</button>
-        <button class="tab" type="button" id="tab-allocation" role="tab" data-tab="allocation" aria-selected="false" aria-controls="panel-allocation" tabindex="-1"><span class="tab-number">04</span>Simulation budget</button>
-        <button class="tab" type="button" id="tab-tracking" role="tab" data-tab="tracking" aria-selected="false" aria-controls="panel-tracking" tabindex="-1"><span class="tab-number">05</span>Tracking vs prediction</button>
-        <button class="tab" type="button" id="tab-methods" role="tab" data-tab="methods" aria-selected="false" aria-controls="panel-methods" tabindex="-1"><span class="tab-number">06</span>Methods</button>
+      <nav class="tab-bar" aria-label="Simulation sections" role="tablist">
+        <button class="tab active" type="button" id="tab-rebalance" role="tab" data-tab="rebalance" aria-selected="true" aria-controls="app" tabindex="0">Rebalance</button>
+        <button class="tab" type="button" id="tab-calibration" role="tab" data-tab="calibration" aria-selected="false" aria-controls="app" tabindex="-1">Calibration</button>
+        <button class="tab" type="button" id="tab-probability" role="tab" data-tab="probability" aria-selected="false" aria-controls="app" tabindex="-1">Probability</button>
+        <button class="tab" type="button" id="tab-equilibrium" role="tab" data-tab="equilibrium" aria-selected="false" aria-controls="app" tabindex="-1">Inventories</button>
+        <button class="tab" type="button" id="tab-forecast" role="tab" data-tab="forecast" aria-selected="false" aria-controls="app" tabindex="-1">Forecast error</button>
+        <button class="tab" type="button" id="tab-allocation" role="tab" data-tab="allocation" aria-selected="false" aria-controls="app" tabindex="-1">Sampling</button>
+        <button class="tab" type="button" id="tab-tracking" role="tab" data-tab="tracking" aria-selected="false" aria-controls="app" tabindex="-1">Returns</button>
+        <button class="tab" type="button" id="tab-methods" role="tab" data-tab="methods" aria-selected="false" aria-controls="app" tabindex="-1">Equations</button>
       </nav>
 
       <section class="scenario-toolbar" aria-label="Scenario settings">
-        <div class="scenario-heading"><span class="status-dot" aria-hidden="true"></span><span id="scenario-label">Baseline scenario</span></div>
+        <div class="scenario-heading"><span class="status-dot" aria-hidden="true"></span><span id="scenario-label">Default parameters</span></div>
         <div class="scenario-actions">
-          <label class="seed-control" for="seed"><span>Seed</span><input id="seed" name="seed" type="number" min="0" max="4294967295" step="1" value="20261202" inputmode="numeric" aria-label="Simulation random seed"></label>
+          <label class="seed-control" for="seed"><span>Seed</span><input id="seed" name="seed" type="number" min="0" max="4294967295" step="1" value="20261206" inputmode="numeric" aria-label="Simulation random seed"></label>
           <button type="button" id="resample" class="toolbar-button" title="Draw a new simulated sample"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M16.3 7a6.7 6.7 0 0 0-11.9-2L2.5 7M2.5 3.5V7H6M3.7 13a6.7 6.7 0 0 0 11.9 2l1.9-2M17.5 16.5V13H14"/></svg><span>New sample</span></button>
           <span class="toolbar-divider" aria-hidden="true"></span>
           <button type="button" id="share" class="toolbar-button" title="Copy a link to this scenario"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m8 11 4-4M6 12l-1 1a3 3 0 0 1-4-4l4-4a3 3 0 0 1 4 0M11 8l1-1a3 3 0 0 1 4 4l-4 4a3 3 0 0 1-4 0" transform="translate(1 0)"/></svg><span>Share</span></button>
@@ -46,14 +46,14 @@
       </section>
 
       <div id="app-error" class="notice warning" role="alert" hidden></div>
-      <main id="app" role="tabpanel" aria-labelledby="tab-overview" tabindex="-1" aria-live="off">
-        <div class="loading-state"><span class="loading-mark" aria-hidden="true"></span><p>Preparing the simulation…</p><p class="loading-description">Capitalization probabilities, private inventories, forecast costs, and the difference between tracking and prediction.</p></div>
+      <main id="app" role="tabpanel" aria-labelledby="tab-rebalance" tabindex="-1" aria-live="off">
+        <div class="loading-state"><span class="loading-mark" aria-hidden="true"></span><p>Preparing the simulation…</p><p class="loading-description">Generating company prices, index membership, and fund orders.</p></div>
       </main>
-      <noscript><div class="notice warning">This interactive companion needs JavaScript to calculate its simulations. Enable JavaScript, or read the <a href="https://github.com/stone-technologies/forecasting-index-rebalancing/blob/main/docs/methodology.md">model and methodology</a>.</div></noscript>
+      <noscript><div class="notice warning">This simulation requires JavaScript. Enable JavaScript, or read the <a href="https://github.com/stone-technologies/forecasting-index-rebalancing/blob/main/docs/methodology.md">model and methodology</a>.</div></noscript>
 
       <footer class="site-footer">
-        <div class="footer-title">Forecasting Index Rebalancing<br><em>with Private Inventories</em></div>
-        <p>All observations are simulated. Numerical experiments illustrate the model’s mechanisms and theoretical findings; they do not report historical performance.</p>
+        <div class="footer-title">Forecasting Index Rebalancing with Private Inventories</div>
+        <p>All prices, inventories, and orders are simulated.</p>
         <div class="footer-links"><a href="https://github.com/stone-technologies/forecasting-index-rebalancing/blob/main/docs/methodology.md" target="_blank" rel="noopener noreferrer">Methodology ↗</a><a href="https://github.com/stone-technologies/forecasting-index-rebalancing" target="_blank" rel="noopener noreferrer">Reproduction code ↗</a></div>
       </footer>
     </div>

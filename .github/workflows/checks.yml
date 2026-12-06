@@ -19,6 +19,8 @@ jobs:
           node-version: "22"
       - run: node tests/check_browser_model.mjs
       - run: node tests/check_paper_experiments.mjs
+      - run: node tests/check_calibration.mjs
+      - run: node tests/check_rebalance_model.mjs
       - run: node tests/check_demo_state.mjs
       - name: Install browser test dependency
         run: npm install --no-save playwright@1.62.1

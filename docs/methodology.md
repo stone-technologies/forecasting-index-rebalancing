@@ -1,10 +1,117 @@
 # Model and reproduction notes
 
-This repository accompanies *Forecasting Index Rebalancing with Private Inventories* by Khizar Qureshi and Jose Blanchet. It reproduces the paper's constructed equilibrium, forecast-error, and simulation-allocation experiments. The interactive demonstration also includes a synthetic return experiment illustrating the distinction between tracking and prediction in Section 7. It contains no market observations, broker flows, or fitted empirical coefficients.
+This repository accompanies *Forecasting Index Rebalancing with Private Inventories* by Khizar Qureshi and Jose Blanchet. The default browser example simulates an index review, estimates parameters from a separate training sample, and calculates two traders' orders and costs. Other panels reproduce the paper's normalized equilibrium, forecast-error, and allocation experiments. Every price, volume, inventory, execution observation, and forecast score is synthetic.
 
 [Open the interactive demo](https://stone-technologies.github.io/forecasting-index-rebalancing/).
 
 Run the full calculation with `python reproduce.py`. The `--quick` option reduces repeated allocation and timing trials; deterministic calculations and mathematical checks are unchanged. Results are written to `results/` and figures to `figures/`. An alternative destination can be selected with `--output PATH`.
+
+## Synthetic index review
+
+The default example has 24 companies, ten index members, $5 billion of tracking AUM, and 126 training sessions ending at day 0. The reference, announcement, and implementation dates are $R=20$, $A=25$, and $E=35$. The displayed window ends at day 45. These are trading-session offsets.
+
+### Market and review rule
+
+For company $j$, daily log returns follow
+
+$$
+\log(P_{j,t+1}/P_{j,t})=\frac{\mu_{\log}}{252}
++\frac{\sigma_j}{\sqrt{252}}\left(\sqrt{\varrho}\,Z_t+\sqrt{1-\varrho}\,Z_{j,t}\right),
+$$
+
+with independent standard normal shocks. The default annual log drift is 4%, the common return correlation $\varrho$ is 0.55, and the root mean square of the company volatilities is 35%. Relative company-volatility multipliers are fixed and normalized to have mean square one. Log drift is the mean log return; no additional Itô adjustment is subtracted from this input. The return correlation $\varrho$ is distinct from execution retention $\rho$.
+
+Share counts and float factors remain fixed. Positive synthetic daily volumes determine trailing 20-session ADV. Current membership comes from a previous review 63 sessions before day 0 by default. Each company satisfies the model's eligibility assumptions; selection is the top $K$ full-capitalization companies at $R$.
+
+Every Monte Carlo draw simulates and ranks the entire universe, selecting exactly $K$ members. Thus
+
+$$
+\sum_j\widehat p_j=K
+$$
+
+holds exactly up to floating-point summation. The initial table uses 2,000 joint draws by default. Before $R$, conditional probabilities update from each observed simulated capitalization using up to 512 draws per date. At $R$, public reference inputs reveal the deterministic ranking, so probabilities become zero or one. The official announcement occurs at $A$; it adds no uncertainty resolution under this fully observed selection rule.
+
+The forecast-weight column averages reference-date float-capitalization weights across the joint simulations. It is distinct from a forecast of effective-date dollar flows. A common log-drift change multiplies every future capitalization by the same deterministic factor and therefore does not change relative ranks or normalized weights in this model.
+
+### Effective-date fund orders
+
+Let $J_j^{\rm old}$ be the old membership and $J_j^{\rm new}$ the membership selected at $R$. At $E$, both portfolios are marked using the same exogenous prices:
+
+$$
+w_{j,E}^{b}=\frac{J_j^b F_{j,E}f_j}{\sum_k J_k^bF_{k,E}f_k},
+\qquad b\in\{\mathrm{old},\mathrm{new}\},
+$$
+
+where $f_j$ is the fixed float factor. With stated AUM $V$,
+
+$$
+\mathrm{Flow}_{j,E}=V(w_{j,E}^{\rm new}-w_{j,E}^{\rm old}),\qquad
+\mathrm{Shares}_{j,E}=\frac{\mathrm{Flow}_{j,E}}{P_{j,E}}.
+$$
+
+The same AUM marks both portfolios. Each weight vector sums to one, net flow is zero, and aggregate buys equal aggregate sells. The table reports additions, deletions, and continuing-member reweights. Effective-date outcomes never enter the initial probability calculation.
+
+### Benchmark component and trader units
+
+For a current nonmember, the selected event is addition; for a current member, it is deletion. A potential flow $F^{\rm pot}$ is constructed from day-0 capitalization and current membership. It supplies the illustrative amplitude
+
+$$
+d=\operatorname{sgn}(F^{\rm pot})\,a\,P_0
+\sqrt{\frac{|F^{\rm pot}|}{P_0\mathrm{ADV}_{\rm shares}}},
+\qquad a=0.03\ \text{by default}.
+$$
+
+This square-root rule is a declared scenario assumption, not an empirical fit. Its input is potential pre-review flow, not the realized order at $E$. The benchmark component is $d\zeta_t p_t$, where the piecewise linear profile satisfies $\zeta_0=0$, $\zeta_R=0.35$, $\zeta_E=1$, and $\zeta_{\rm end}=0.25$. The exogenous price and the price plus this component are plotted separately. Neither benchmark displacement nor strategic pressure changes the capitalization used for selection. Index-fund demand is represented once through the benchmark component rather than also entering as a third strategic order.
+
+One game quantity unit is $Q_*=\mathrm{ADV}_{\rm shares}$ and one price unit is $P_*=0.01P_0$. A normalized cost is converted to dollars by multiplying by $Q_*P_*$. The two trading decisions occur at day 0 and $R$, followed by compulsory liquidation at $E$. The profile gives normalized benchmark coefficients $q_0=0.35d/P_*$ and $q_1=0.65d/P_*$. The first decision uses $q_0p_0$ and the later conditional mean $q_1p_0$; the second decision uses the observed outcome $q_1I$.
+
+Initial inventories are independent Gaussian draws with public means $(0.3,-0.2)$ in ADV units and a user-specified common standard deviation. They are independent of public market shocks. The general-cost solver computes the separating slope and verifies $s\ne0$, $H\geq0$, and a nonsingular mean-order system. Inventory penalties $\phi_0=\phi_1=0$ are maintained. The numerical boundary $2-\sqrt2$ belongs to the separate reference-cost experiment; it is not assumed after changing cost ratios.
+
+Orders are chosen under the entered planning coefficients. Pressure and realized cost use the generating execution coefficients. When fitted and generating inputs differ, this is an evaluation of a strategy computed from estimates, not an equilibrium claim under the generating law. Writing $a_i,u_i$ for the two orders, $x_{i,0}=\theta_i+a_i$, $x_{i,1}=x_{i,0}+u_i$, $Q^{(0)}=\sum_i a_i$, and $Q^{(1)}=\sum_i u_i$, generating pressure is
+
+$$
+Y_1=\rho\lambda Q^{(0)},\qquad Y_2=\rho(Y_1+\lambda Q^{(1)}).
+$$
+
+The reported realized normalized model cost is
+
+$$
+\begin{aligned}
+C_i={}&\frac{\eta_0a_i^2}{2}+\frac{\lambda a_iQ^{(0)}}{2}-q_0I x_{i,0}\\
+&+\frac{\eta_1u_i^2}{2}+u_iY_1+\frac{\lambda u_iQ^{(1)}}{2}-q_1I x_{i,1}\\
+&-x_{i,1}Y_2+\frac{\lambda x_{i,1}}2\sum_jx_{j,1}+\frac{Lx_{i,1}^2}{2}.
+\end{aligned}
+$$
+
+Compulsory liquidation leaves both inventories at zero. The table separates execution/liquidation cost, benchmark credit, and their difference. It does not add gains or losses from the unrelated exogenous stock-price path.
+
+## Parameter estimation
+
+Training ends at day 0. Price-history shocks, future market shocks, initial inventory draws, Monte Carlo draws, and execution-calibration shocks use separate seeded streams. Applying estimates changes planning inputs without regenerating history, future prices, membership outcomes, or private inventory draws. Generating values are displayed for comparison and do not enter the estimation formulas.
+
+The market fit estimates stock variances, average pairwise correlation, and annual mean log return. Aggregate volatility is the square root of average annualized stock variance. Drift uncertainty uses the time series of cross-sectional mean returns, preserving correlation across stocks. Volatility and correlation intervals use date-level delta-method scores. The displayed intervals are approximate 95% normal intervals under independent training dates; they do not measure misspecification uncertainty.
+
+**Use estimates** also applies the estimated company-volatility profile. If the aggregate model volatility is then edited, the estimated profile is rescaled to that root mean square volatility. Turning off **Use estimated company volatilities** uses the fixed relative profile of the declared scenario instead. **Use generating values** restores the generating parameters and that fixed profile.
+
+Execution parameters use a separate sample of observed synthetic pressure, signed quantities, and average execution prices. The default has 600 observations, with independent pressure noise standard deviation 0.06 and execution-price noise standard deviation 0.04 in normalized price units. These noise settings belong to the data-generating experiment; regression standard errors use fitted residual variance.
+
+The pressure observation equation is
+
+$$
+y_{\rm next}=\rho y_{\rm prev}+\rho\lambda Q+\epsilon.
+$$
+
+An intercept is included in the fitted regression. If the estimated coefficients on prior pressure and net quantity are $\widehat a$ and $\widehat b$, then $\widehat\rho=\widehat a$ and $\widehat\lambda=\widehat b/\widehat a$. The ratio's standard error includes their covariance. If retention is too close to zero to distinguish reliably from zero, the impact ratio is reported as unidentified.
+
+For block $r\in\{0,1\}$, the average execution-price observation is
+
+$$
+\mathrm{Slippage}_r=y_{\rm prev}+\frac\lambda2 Q+\frac{\eta_r}{2}q+\nu.
+$$
+
+The block-specific regression includes an intercept, prior pressure, aggregate signed quantity $Q$, and own quantity $q$. Twice the own-quantity coefficient estimates $\eta_r$, and its standard error is doubled as well. This convention follows the average price obtained by dividing the block's quadratic execution cost by its signed order.
+
+The seven fitted parameters are annual volatility, common correlation, annual log drift, $\rho$, $\lambda$, $\eta_0$, and $\eta_1$. The user can enter admissible model values directly. Invalid estimates are retained for inspection rather than silently clipped. Liquidation cost $L$, inventory dispersion, and the benchmark-amplitude rule remain assumptions. Daily prices alone do not identify private inventories or execution costs; the cost fit depends on the additional execution observations explicitly supplied by the synthetic experiment.
 
 ## Correspondence with the paper
 
@@ -21,8 +128,10 @@ Run the full calculation with `python reproduce.py`. The `--quick` option reduce
 | Propositions 4.3 and 5.5 | Probability-to-order response and capitalization-gap loss | `docs/model.js`, `code/verify_market_cap_equilibrium.py` |
 | Equation (5.15) | Allocation for the uniform near-critical bound | `docs/model.js` |
 | Section 7 and the filter discussion in SM10.5 | Synthetic martingale illustration of tracking versus prediction | `docs/model.js` |
+| Sections 3 and 4, with declared synthetic-market assumptions | Complete review, joint rank probabilities, flows, and general-cost trading strategy | `docs/rebalance-model.js` |
+| Additional synthetic-data exercise | Market and execution parameter estimation | `docs/calibration.js` |
 
-The browser implementation is `docs/model.js`. Independent Python reference values in `tests/fixtures.json` are checked by `node tests/check_browser_model.mjs`. The additional browser experiments have direct mathematical checks in `tests/check_paper_experiments.mjs`. The tracking exercise demonstrates the evaluation mechanism; it does not reproduce a historical dataset or the manuscript's calibrated return model.
+The normalized reference implementation is `docs/model.js`. Independent Python values in `tests/fixtures.json` are checked by `node tests/check_browser_model.mjs`. Additional checks are in `tests/check_paper_experiments.mjs`, `tests/check_rebalance_model.mjs`, and `tests/check_calibration.mjs`. The parameter-estimation exercise is a synthetic implementation example; it is not an empirical identification result from the paper. The tracking exercise illustrates the evaluation mechanism without reproducing the historical dataset or calibrated return model.
 
 ## Public probabilities and private positions
 
@@ -80,7 +189,7 @@ The corresponding sharp bounds are $\chi_s^2m_\epsilon^2/(2H_s)$ without a cap a
 
 ## The two-date execution game
 
-Two traders submit orders at two discretionary dates and then liquidate. The reference costs are
+Two traders submit orders at two discretionary dates and then liquidate. The separate reference-experiment costs are
 
 $$
 \lambda=\eta_0=\eta_1=1,\quad L=2,\quad \phi_0=\phi_1=0,

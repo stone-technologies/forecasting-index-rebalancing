@@ -1,14 +1,70 @@
 # Forecasting Index Rebalancing with Private Inventories
 
-Reproduction code and an interactive companion to the paper by Khizar Qureshi and Jose Blanchet.
+Interactive simulation and numerical reproduction for the paper by Khizar Qureshi and Jose Blanchet.
 
 **[Open the interactive demo](https://stone-technologies.github.io/forecasting-index-rebalancing/)** · **[Model and methodology](docs/methodology.md)**
 
-All inputs in this repository are constructed or simulated. The Python programs reproduce the paper's theoretical and numerical experiments. The browser demo connects inclusion probabilities to orders, inventory inference, forecast losses, and simulation effort. A separate synthetic return experiment shows why a close cumulative fit need not imply useful daily or fixed-origin predictions.
+The default demo simulates a complete index review: stock prices and volumes, current membership, inclusion probabilities, revised constituents and weights, fund orders, and two traders' orders and costs. Parameters can be estimated from the synthetic training sample or entered directly. All calculations run in the browser; no API key or data connection is required.
 
-The historical MSCI and cross-index event studies require their underlying observations and are outside this simulation package. No historical prices, security identifiers, holdings, proprietary datasets, API keys, or data-service connections are included.
+Every observation is simulated. The historical MSCI and cross-index studies require their underlying data and are outside this package.
 
-## Run
+## Index review simulation
+
+The initial settings are:
+
+| Input | Default |
+| --- | ---: |
+| Companies / index members | 24 / 10 |
+| Synthetic tracking AUM | $5 billion |
+| Training history through day 0 | 126 sessions |
+| Reference date $R$ | Day 20 |
+| Announcement date $A$ | Day 25 |
+| Implementation date $E$ | Day 35 |
+| Displayed end | Day 45 |
+| Joint simulation draws at day 0 | 2,000 |
+| Root mean square annual stock volatility / common correlation | 35% / 0.55 |
+| Annual mean log return | 4% |
+
+Current membership comes from a previous synthetic review. At $R$, the ten companies with the largest full market capitalizations become the target members. Weights use float-adjusted capitalization. The simulator ranks the complete universe in every draw, so inclusion probabilities sum to ten. Probabilities update from the observed synthetic price path and become zero or one at $R$, when the public ranking reveals the outcome. $A$ is the official announcement date.
+
+Fund orders at $E$ use the realized selection and effective-date prices. The constituent table includes additions, deletions, continuing-member reweights, dollar flows, shares, and flow as a percentage of trailing ADV. Old and target weights each sum to one; aggregate purchases and sales balance at the stated AUM.
+
+Select a company to inspect its probability, price path, benchmark component, and trading calculation. Two traders act at day 0 and $R$, then liquidate at $E$. Their private initial inventories are generated independently of the market. One quantity unit is the company's trailing 20-session ADV in shares; one price unit is 1% of its day-0 price.
+
+The benchmark amplitude is an explicit scenario assumption:
+
+$$
+d=\operatorname{sign}(\text{potential flow})\,
+\text{impact amplitude}\times P_0
+\sqrt{\frac{|\text{potential flow}|}{P_0\,\mathrm{ADV}_{\rm shares}}}.
+$$
+
+The potential flow is constructed from day-0 information. The default impact amplitude is 3% at one ADV; it is not an empirical estimate. The benchmark profile is zero at day 0, 0.35 at $R$, one at $E$, and 0.25 at the end of the displayed window. This component and strategic execution pressure are kept separate from the exogenous capitalization price. Fund flow is not inserted a second time as an outside strategic order.
+
+The reported realized model cost includes execution, compulsory liquidation, and the benchmark-return credit. Dollar values convert these normalized costs using the displayed price and quantity units. They are not total profit and loss on the simulated stock-price path.
+
+## Parameter estimates
+
+Open **[Parameter estimates](https://stone-technologies.github.io/forecasting-index-rebalancing/?tab=calibration)** and click **Estimate parameters**. The table shows the generating value, estimate, approximate 95% interval, and editable model value. **Use estimates** applies the fitted values; **Use generating values** restores the known synthetic parameters. Changing model values leaves the training sample, future stock prices, realized review selection, and private inventory draws fixed. Changing the training length or a generating parameter creates a different sample.
+
+| Parameter | Observations and estimator |
+| --- | --- |
+| Annual volatility | Root mean square of annualized stock volatility estimates from training log returns |
+| Common correlation | Average pairwise sample correlation |
+| Annual log drift | Annualized cross-sectional mean return; its uncertainty accounts for correlation across stocks |
+| Retention $\rho$ | Regression of next-block pressure on prior pressure and aggregate signed quantity |
+| Impact $\lambda$ | Retained-flow coefficient divided by estimated retention |
+| Temporary costs $\eta_0,\eta_1$ | Twice the own-order coefficient in separate average execution-price regressions |
+
+The execution calibration uses additional synthetic pressure, signed-order, and average execution-price observations. These quantities are observed by construction; daily stock prices alone do not identify the cost parameters. The execution equations and noise controls are displayed in the panel. A short return sample can produce a wide drift interval, and near-zero retention can leave impact unidentified. Invalid estimates are shown and cannot be applied automatically.
+
+Applying estimates also uses the fitted company volatilities. The aggregate model-volatility input rescales their relative profile. The **Use estimated company volatilities** option selects between this fitted profile and the fixed profile of the declared scenario. Because drift is common to all companies, changing it leaves relative ranks and normalized weights unchanged in this model.
+
+Liquidation cost $L$, private-inventory dispersion, and the event-amplitude rule remain explicit assumptions. The solver verifies equilibrium conditions for the selected model inputs. If those inputs differ from the generating costs, the resulting strategy is evaluated under the generating costs; that evaluation does not establish an equilibrium under the generating law.
+
+The default **[Index rebalance](https://stone-technologies.github.io/forecasting-index-rebalancing/?tab=rebalance)** panel and the parameter panel share these assumptions. The separate reference experiments below retain their own controls for reproducing the paper's normalized calculations.
+
+## Python reproduction
 
 Python 3.9 or newer:
 
@@ -69,27 +125,28 @@ For the paper's 6,144-draw experiment, 32 pilot draws per state are charged to t
 
 Values below one indicate lower expected loss. Pilot allocation can increase loss when its overhead exceeds its benefit. These are constructed numerical comparisons, not trading-performance estimates.
 
-## Interactive demo
+## Reference experiments
 
-The companion is organized as a guided sequence: **Overview → Probability → Equilibrium → Forecast loss → Simulation budget → Tracking vs prediction → Methods**. Each experiment includes live calculations, mathematical interpretation, and scenarios that isolate a finding. The design adapts to desktop and mobile screens.
+The remaining panels expose the paper's calculations separately:
 
-The site is static HTML, CSS, and JavaScript, with no build step or server computation. Every calculation runs in the visitor's browser.
+| Panel | Calculation |
+| --- | --- |
+| [Inclusion probability](https://stone-technologies.github.io/forecasting-index-rebalancing/?tab=probability) | Analytical capitalization crossing, Monte Carlo error, and probability errors passed through to orders and costs |
+| [Private inventories](https://stone-technologies.github.io/forecasting-index-rebalancing/?tab=equilibrium) | Separating slopes, curvature, inventory inference, and the local noisy-execution continuation |
+| [Forecast errors](https://stone-technologies.github.io/forecasting-index-rebalancing/?tab=forecast) | Mixed forecast errors, bounded and unrestricted corrections, exact zero-curvature handling, and finite-binomial sampling losses |
+| [Simulation allocation](https://stone-technologies.github.io/forecasting-index-rebalancing/?tab=allocation) | Uniform, oracle, and feasible pilot allocations; the separate $2/3$ rule for the near-critical bound |
+| [Return forecasts](https://stone-technologies.github.io/forecasting-index-rebalancing/?tab=tracking) | Independent synthetic returns, causal filtering, and daily, sequential-path, and fixed-origin forecast scores |
+| [Equations](https://stone-technologies.github.io/forecasting-index-rebalancing/?tab=methods) | Assumptions, equations, and notation |
 
-- **[Probability](https://stone-technologies.github.io/forecasting-index-rebalancing/?tab=probability):** physical capitalization-crossing probabilities, seeded Gaussian draws, and illustrative log-capitalization paths. The horizon ends at the reference date. The same probability enters the current benchmark coefficient and the later conditional mean; the resulting order and loss calculations use their combined loading.
-- **[Equilibrium](https://stone-technologies.github.io/forecasting-index-rebalancing/?tab=equilibrium):** steep and shallow separating branches, curvature, inventory inference, and the locally verified noisy-execution continuation. The mean-order response stays regular at the shallow branch's curvature boundary.
-- **[Forecast loss](https://stone-technologies.github.io/forecasting-index-rebalancing/?tab=forecast):** current, later, and conditional-mean errors; unrestricted correction gains; a finite initial-correction cap; exact finite-binomial sampling losses. At the verified zero-curvature boundary, the bounded calculation remains available and the unrestricted problem is identified separately.
-- **[Simulation budget](https://stone-technologies.github.io/forecasting-index-rebalancing/?tab=allocation):** uniform, known-weight oracle, and feasible pilot allocations over twelve synthetic rank states, plus the distinct allocation rule for the uniform near-critical bound. The browser pilot is one seeded realization; the Python paper table averages 2,000 trials.
-- **[Tracking vs prediction](https://stone-technologies.github.io/forecasting-index-rebalancing/?tab=tracking):** simulated return paths, a filter that uses only previous observations, and separate daily, sequential cumulative, and fixed-origin scores. A martingale null makes the distinction visible without market data.
+The forecast comparison at $\rho=1$ reproduces the branch-dependent ranking above. The shallow branch reaches $H=0$ at the reference boundary; a finite initial correction still has gain $B|e_0|$ there. In the allocation panel, compare *Shallow branch, ρ = 0.6* with *Steep branch, ρ = 1* to inspect the benefit and cost of preliminary sampling. The browser shows one seeded pilot; the Python table averages 2,000 trials.
 
-Use the scenario controls, generate a new seeded sample, copy a parameterized link, or export the parameters and calculations as CSV. Shared links restore the active experiment and all inputs. The **Methods** panel includes the model sequence, assumptions, scope, and a notation table. The displayed capitalization paths are an independent illustrative sample; the inclusion-frequency estimate uses all terminal draws.
+The return experiment starts with independent Gaussian returns. Its updating forecast can follow a cumulative path despite having worse daily expected loss than zero. The fixed-origin projection uses only the observed origin state. All return scores are synthetic; no historical fit statistics are used.
 
-### Suggested walkthrough
+The toolbar changes the seed, copies a parameterized link, exports CSV calculations, and restores the defaults. Shared links restore the active panel and inputs.
 
-1. **Start with the public forecast.** In Probability, choose *At the inclusion threshold*, then change the horizon and draw count. Compare the analytical probability, simulated frequency, and Wilson interval. Follow the probability through the benchmark coefficients into the mean order and the gain from correcting its approximation.
-2. **Separate common forecast revisions from unilateral corrections.** In Equilibrium, switch between steep and shallow branches. Inspect the exact boundary and the below-boundary candidate. Enable noisy execution to see what remains private after an observed order.
-3. **Inspect the value of an error.** In Forecast loss, load *Approaching the retention boundary* and change the correction cap. At the exact boundary the initial gain is $B|e_0|$; sufficiently small errors at a fixed positive curvature still have quadratic cost. The full-retention comparison below the charts shows the reversal in forecast ranking.
-4. **Allocate computation.** In Simulation budget, compare *Targeted simulation near the boundary* with *When pilot overhead dominates*. Both charge all preliminary draws to the budget. Compare the fixed-assessment square-root allocation with the $2/3$-power rule for the uniform bounded objective. These optimize different losses.
-5. **Challenge a close cumulative fit.** In Tracking vs prediction, begin with the martingale experiment. Compare the accumulated, updating forecast with its daily errors and the forecast frozen at its origin. Change the filter settings and generate a new sample. A visually close cumulative path alone does not establish predictive improvement.
+## Run the demo locally
+
+The site is static HTML, CSS, and JavaScript, with no build step or server computation.
 
 To serve the demo locally:
 
@@ -105,10 +162,12 @@ Then open `http://localhost:8000`. A local server is required because the browse
 python -m unittest discover -s tests -p 'test_*.py' -v
 node tests/check_browser_model.mjs
 node tests/check_paper_experiments.mjs
+node tests/check_rebalance_model.mjs
+node tests/check_calibration.mjs
 node tests/check_demo_state.mjs
 ```
 
-The checks cover equilibrium admissibility, the excluded zero-slope root, independent original trading costs, the joint noisy posterior and slope equations, exact finite-binomial identities, integer allocation optimality and budget conservation, and agreement between JavaScript and Python reference calculations. The paper-experiment checks additionally verify probability-to-order sensitivities, the bounded zero-curvature limit, the uniform allocation objective, and the return-filter identities. GitHub Actions runs the short reproduction on Python 3.9 and 3.12.
+The checks cover joint selection, weight and flow accounting, terminal liquidation, separation of training from evaluation, calibration uncertainty and identification, and general-cost equilibrium verification. The reference checks cover original trading costs, noisy inference, bounded corrections, binomial identities, allocation optimality, filter identities, and JavaScript/Python agreement. GitHub Actions runs the short reproduction on Python 3.9 and 3.12.
 
 To run the actual browser checks locally:
 
@@ -120,7 +179,7 @@ node tests/smoke_demo.mjs
 
 On a Linux machine that lacks browser system libraries, use `npx playwright install --with-deps chromium`. The smoke script starts and stops its own local HTTP server. Set `DEMO_URL` to check a published deployment instead.
 
-GitHub Pages is deployed from `docs/` through `.github/workflows/pages.yml`. The deployment checks the mathematical engine, application state, and actual browser interactions before publishing. Browser checks cover desktop and mobile layouts, boundary cases, scenario links, and CSV export; screenshots are retained with the workflow run. Deployment artifact names include the run attempt, so rerunning a workflow cannot leave two matching site artifacts.
+GitHub Pages is deployed from `docs/` through `.github/workflows/pages.yml`. The deployment checks the mathematical engine, application state, and browser interactions before publishing. Browser checks cover desktop and mobile layouts, calibration controls, boundary cases, scenario links, and CSV export; screenshots are retained with the workflow run. Deployment artifact names include the run attempt so reruns do not leave duplicate site artifacts.
 
 The browser uses ordinary double precision. The Python verification includes 65- and 85-digit calculations where the curvature approaches zero. NumPy's PCG64 drives the manuscript experiments; the browser uses a separate deterministic Mulberry32/Box–Muller stream. Matching a seed across those two generators does not imply identical random draws.
 
@@ -143,6 +202,8 @@ reproduce.py          single entry point
 requirements.txt      numerical dependencies
 code/                 model, experiments, and independent audits
 docs/                 static interactive demo and methodology
+docs/rebalance-model.js complete synthetic review and trading calculation
+docs/calibration.js    estimates from training returns and execution observations
 tests/                Python tests and cross-language reference checks
 ```
 

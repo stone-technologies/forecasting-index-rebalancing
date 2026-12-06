@@ -19,7 +19,7 @@ server?.stdout.on('data', chunk => { serverLog += chunk; });
 server?.stderr.on('data', chunk => { serverLog += chunk; });
 let browser, activePage;
 const errors = [], completed = [];
-const tabs = ['overview', 'probability', 'equilibrium', 'forecast', 'allocation', 'tracking', 'methods'];
+const tabs = ['rebalance', 'calibration', 'probability', 'equilibrium', 'forecast', 'allocation', 'tracking', 'methods'];
 
 async function ready(page, tab) {
   await page.waitForFunction(expected => document.querySelector('#app')?.dataset.panel === expected, tab);
@@ -82,12 +82,85 @@ try {
   page.setDefaultTimeout(15000);
   captureErrors(page);
   await page.goto(base, { waitUntil: 'networkidle' });
-  await ready(page, 'overview');
+  await ready(page, 'rebalance');
   for (const tab of tabs) {
     await selectTab(page, tab);
-    if (tab !== 'methods') assert.ok(await page.locator('#app svg').count(), `${tab}: missing chart`);
+    if (!['methods', 'calibration'].includes(tab)) assert.ok(await page.locator('#app svg').count(), `${tab}: missing chart`);
     await inspect(page, `desktop-${tab}`);
   }
+
+  await selectTab(page, 'rebalance');
+  for (const id of ['rebalance-cap','rebalance-probability','rebalance-price','rebalance-flows','rebalance-inventories'])
+    assert.ok(await page.locator(`#${id} svg`).count(), `${id}: missing rebalance calculation`);
+  assert.equal(await page.locator('#rebalance-stock-table tbody tr').count(), 24);
+  assert.equal(await page.locator('[data-stock="14"]').getAttribute('aria-pressed'), 'true');
+  const originalTable = await page.locator('#rebalance-stock-table').innerText();
+  await page.locator('#control-rbAum').fill('10000');
+  await page.locator('#control-rbAum').press('Tab');
+  await page.waitForFunction(() => new URL(location.href).searchParams.get('rbAum') === '10000');
+  assert.notEqual(await page.locator('#rebalance-stock-table').innerText(), originalTable,
+    'Changing AUM must update the share and flow calculations');
+  await page.locator('[data-stock="11"]').click();
+  await page.waitForFunction(() => new URL(location.href).searchParams.get('rbSelected') === '11');
+  assert.equal(await page.locator('[data-stock="11"]').getAttribute('aria-pressed'), 'true');
+  await page.locator('summary').filter({hasText: 'Generated market'}).click();
+  await page.locator('#control-rbVol').fill('40');
+  await page.locator('#control-rbVol').press('Tab');
+  await page.waitForFunction(() => new URL(location.href).searchParams.get('rbVol') === '0.4');
+  await inspect(page, 'rebalance-adjusted-parameters', false);
+  const reviewURL = page.url();
+  const reviewTable = await page.locator('#rebalance-stock-table').innerText();
+  const reviewRoundtrip = await desktop.newPage();
+  captureErrors(reviewRoundtrip);
+  await reviewRoundtrip.goto(reviewURL);
+  await ready(reviewRoundtrip, 'rebalance');
+  assert.equal(await reviewRoundtrip.locator('#rebalance-stock-table').innerText(), reviewTable);
+  assert.equal(await reviewRoundtrip.locator('#control-rbAum').inputValue(), '10000');
+  await reviewRoundtrip.close();
+  await page.locator('#reset').click();
+
+  await selectTab(page, 'calibration');
+  assert.equal(await page.locator('[data-action="apply-estimates"]').isDisabled(), true);
+  await page.locator('[data-action="estimate-parameters"]').click();
+  await page.waitForFunction(() => new URL(location.href).searchParams.get('calibrationShown') === 'true');
+  assert.ok(await page.locator('#calibration-volatility svg').count());
+  assert.ok(await page.locator('#calibration-pressure svg').count());
+  assert.equal(await page.locator('#calibration-table tbody tr').count(), 7);
+  assert.equal(await page.locator('[data-action="apply-estimates"]').isEnabled(), true);
+  await page.locator('[data-action="apply-estimates"]').click();
+  await page.waitForFunction(() => Number(new URL(location.href).searchParams.get('fitVol')) > 0);
+  assert.equal(await page.locator('#control-fitProfile').isChecked(), true);
+  await inspect(page, 'desktop-calibrated-parameters');
+  await page.locator('#control-fitVol').fill('40');
+  await page.locator('#control-fitVol').press('Tab');
+  await page.waitForFunction(() => new URL(location.href).searchParams.get('fitVol') === '0.4');
+  await selectTab(page, 'rebalance');
+  assert.equal(await page.locator('[data-stock="14"]').getAttribute('aria-pressed'), 'true');
+  await inspect(page, 'rebalance-estimated-assumptions', false);
+  const reviewDownloadPromise = page.waitForEvent('download');
+  await page.locator('#export').click();
+  const reviewDownload = await reviewDownloadPromise;
+  const reviewCSVPath = fileURLToPath(new URL('rebalance-scenario.csv', output));
+  await reviewDownload.saveAs(reviewCSVPath);
+  const reviewCSV = await readFile(reviewCSVPath, 'utf8');
+  for (const section of ['rebalance','rebalance_path','rebalance_orders','calibration','calibration_training','calibration_execution'])
+    assert.match(reviewCSV, new RegExp(`(?:^|\\n)${section},`), `${section}: missing exported calculations`);
+  assert.doesNotMatch(reviewCSV, /(?:NaN|Infinity)/);
+  await selectTab(page, 'calibration');
+  await page.locator('[data-action="use-generating-values"]').click();
+  assert.equal(await page.locator('#control-fitVol').inputValue(), '35');
+  assert.equal(await page.locator('#control-fitProfile').isChecked(), false);
+  await inspect(page, 'calibration-generating-values', false);
+
+  const legacyURL = new URL(base);
+  legacyURL.searchParams.set('tab', 'overview');
+  const legacyPage = await desktop.newPage();
+  captureErrors(legacyPage);
+  await legacyPage.goto(legacyURL.href);
+  await ready(legacyPage, 'rebalance');
+  await legacyPage.close();
+  completed.push('legacy-overview-link');
+  await page.locator('#reset').click();
 
   await selectTab(page, 'probability');
   assert.ok(await page.locator('#capitalization-orders svg').count(), 'Capitalization-to-orders diagram is calculated');
@@ -138,7 +211,6 @@ try {
 
   await selectTab(page, 'allocation');
   await page.locator('.controls [data-preset="pilot-overhead"]').click();
-  assert.match(await page.locator('#results').innerText(), /PILOT OVERHEAD MATTERS/);
   const ratio = await page.locator('.metric').filter({ has: page.locator('.metric-label', { hasText: 'Pilot / uniform loss' }) })
     .locator('.metric-value').innerText();
   assert.ok(Number(ratio) > 1, 'Pilot overhead scenario must display loss above uniform');
@@ -220,7 +292,7 @@ try {
     'A failed application download must provide a useful recovery message');
   await failedLoad.unroute('**/app.js');
   await failedLoad.reload();
-  await ready(failedLoad, 'overview');
+  await ready(failedLoad, 'rebalance');
   completed.push('startup-failure-recovery');
   await failedLoad.close();
   await desktop.close();
@@ -231,10 +303,11 @@ try {
   phone.setDefaultTimeout(15000);
   captureErrors(phone);
   await phone.goto(base, { waitUntil: 'networkidle' });
-  await ready(phone, 'overview');
+  await ready(phone, 'rebalance');
   for (const tab of tabs) {
     await selectTab(phone, tab);
-    await inspect(phone, `mobile-${tab}`, ['overview', 'forecast', 'tracking'].includes(tab));
+    if (tab === 'calibration') await phone.locator('[data-action="estimate-parameters"]').click();
+    await inspect(phone, `mobile-${tab}`, ['rebalance', 'calibration', 'forecast', 'tracking'].includes(tab));
   }
   await mobile.close();
   await writeFile(new URL('report.json', output), JSON.stringify({ status: 'passed', checks: completed, browserErrors: errors }, null, 2));

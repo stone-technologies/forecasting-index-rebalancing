@@ -3,7 +3,13 @@ import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
 
 const modelSource = await readFile(new URL('../docs/model.js', import.meta.url), 'utf8');
-const model = await import(`data:text/javascript;base64,${Buffer.from(modelSource).toString('base64')}`);
+const moduleURL = source => `data:text/javascript;base64,${Buffer.from(source).toString('base64')}`;
+const modelURL = moduleURL(modelSource);
+const model = await import(modelURL);
+const rebalanceSource = (await readFile(new URL('../docs/rebalance-model.js', import.meta.url), 'utf8'))
+  .replace("from './model.js'", `from '${modelURL}'`);
+const rebalance = await import(moduleURL(rebalanceSource));
+const calibration = await import(moduleURL(await readFile(new URL('../docs/calibration.js', import.meta.url), 'utf8')));
 const appSource = (await readFile(new URL('../docs/app.js', import.meta.url), 'utf8'))
   .replace(/^import .*;\r?\n/gm, '');
 let checks = 0;
@@ -35,7 +41,7 @@ function load(search = '') {
     addEventListener() {},
   };
   const context = vm.createContext({
-    ...model, document, location, URL, URLSearchParams, console,
+    ...model, ...rebalance, ...calibration, document, location, URL, URLSearchParams, console,
     history: { replaceState(_state, _title, url) { location.href = String(url); } },
     window: { scrollTo() {}, addEventListener() {} },
     matchMedia: () => ({ matches: true }),
@@ -51,6 +57,7 @@ function load(search = '') {
   return {
     evaluate: source => vm.runInContext(source, context),
     read: () => vm.runInContext('({state, scenario, tab})', context),
+    rebalance: () => vm.runInContext('getRebalanceData()', context),
     element, plots, location,
   };
 }
@@ -123,10 +130,9 @@ checks += 3;
 const allocation = load('?tab=allocation&rho=1&branch=steep&seed=1');
 const risk = allocation.read().scenario.allocation;
 assert.ok(risk.ratios.pilot > 1);
-assert.match(allocation.element('results').innerHTML, /PILOT OVERHEAD MATTERS/);
 assert.equal(risk.pilotBudget + risk.productionBudget, risk.budget);
 assert.equal(risk.states.reduce((sum, row) => sum + row.allocated, 0), risk.productionBudget);
-checks += 4;
+checks += 3;
 
 const infeasible = load('?tab=allocation&budget=768&pilot=256');
 assert.equal(infeasible.read().scenario.allocation.valid, false);
@@ -194,5 +200,105 @@ assert.equal(sanitizedTracking.read().scenario.tracking.metrics.dailyRmse.sequen
   'At zero scale the forecast agrees exactly with the zero benchmark');
 assert.doesNotMatch(sanitizedTracking.element('results').innerHTML, /(?:NaN|Infinity)/);
 checks += 6;
+
+const landing = load();
+assert.equal(landing.read().tab, 'rebalance');
+assert.equal(landing.read().state.seed, 20261206);
+const baselineReview = landing.rebalance().result;
+assert.equal(baselineReview.stocks.length, 24);
+assert.equal(baselineReview.params.indexSize, 10);
+assert.equal(baselineReview.selected.index, 14);
+for (const chart of ['rebalance-cap','rebalance-probability','rebalance-price','rebalance-flows','rebalance-inventories']) {
+  assert.ok(landing.plots.has(chart), `${chart}: rebalance controls must produce chart data`);
+  checks++;
+}
+checks += 5;
+
+const legacyOverview = load('?tab=overview&seed=41');
+assert.equal(legacyOverview.read().tab, 'rebalance', 'The old overview URL must continue to open a working entry point');
+assert.equal(legacyOverview.location.searchParams.get('tab'), 'rebalance');
+assert.equal(legacyOverview.read().state.seed, 41);
+checks += 3;
+for (const tab of ['probability','equilibrium','forecast','allocation','tracking','methods']) {
+  const existing = load(`?tab=${tab}`);
+  assert.equal(existing.read().tab, tab, `The existing ${tab} deep link must remain available`);
+  checks++;
+}
+
+landing.evaluate('state.rbAum *= 2; recompute(true)');
+const largerFund = landing.rebalance().result;
+assert.equal(landing.location.searchParams.get('rbAum'), '10000');
+assert.deepEqual(largerFund.realized.prices, baselineReview.realized.prices,
+  'Changing passive AUM must preserve the simulated market realization');
+for (let i = 0; i < baselineReview.stocks.length; i++) {
+  assert.ok(Math.abs(largerFund.realized.flows[i].flowDollars - 2 * baselineReview.realized.flows[i].flowDollars) < 1e-6);
+  assert.ok(Math.abs(largerFund.stocks[i].forecastFlowDollars - 2 * baselineReview.stocks[i].forecastFlowDollars) < 1e-6);
+  checks += 2;
+}
+checks += 2;
+
+const calibrationView = load('?tab=calibration&calibrationShown=true');
+const beforeFit = calibrationView.rebalance();
+assert.equal(beforeFit.fit.valid, true);
+assert.equal(beforeFit.fit.canApply, true);
+assert.ok(calibrationView.plots.has('calibration-volatility'));
+assert.ok(calibrationView.plots.has('calibration-pressure'));
+assert.equal(calibrationView.evaluate('applyCalibrationEstimates()'), true);
+const afterFit = calibrationView.rebalance();
+assert.equal(calibrationView.read().state.fitProfile, true);
+assert.ok(afterFit.result.assumptions.volatilities.every((value, i) =>
+  Math.abs(value - beforeFit.fit.perAssetVolatilities[i]) < 1e-12));
+checks += 2;
+const fitKeys = {fitVol:'annualVol',fitCorr:'correlation',fitDrift:'annualLogDrift',
+  fitRho:'rho',fitLambda:'lambda',fitEta0:'eta0',fitEta1:'eta1'};
+for (const [stateKey, parameter] of Object.entries(fitKeys)) {
+  assert.equal(calibrationView.read().state[stateKey], beforeFit.fit.params[parameter]);
+  checks++;
+}
+assert.deepEqual(afterFit.result.training, beforeFit.result.training);
+assert.deepEqual(afterFit.result.realized.prices, beforeFit.result.realized.prices);
+assert.deepEqual(afterFit.result.realized.caps, beforeFit.result.realized.caps);
+assert.deepEqual(afterFit.result.realized.flows, beforeFit.result.realized.flows);
+assert.deepEqual(afterFit.result.selected.game.initialInventories, beforeFit.result.selected.game.initialInventories);
+assert.notDeepEqual(afterFit.result.selected.game.orders, beforeFit.result.selected.game.orders,
+  'Applying estimated planning inputs must update the strategy while keeping the generated observations fixed');
+checks += 11;
+calibrationView.evaluate('state.fitVol *= 1.1; recompute(true)');
+const rescaledFit = calibrationView.rebalance();
+rescaledFit.result.assumptions.volatilities.forEach((value, i) => {
+  assert.ok(Math.abs(value - 1.1 * beforeFit.fit.perAssetVolatilities[i]) < 1e-12,
+    'The annual model volatility must rescale the selected estimated company profile');
+  checks++;
+});
+assert.deepEqual(rescaledFit.result.realized.prices, beforeFit.result.realized.prices);
+checks++;
+
+const constrainedReview = load('?tab=rebalance&rbStocks=12&rbIndexSize=20&rbSelected=39&rbTrainingDays=63&fitCorr=1');
+assert.equal(constrainedReview.read().state.rbIndexSize, 11);
+assert.equal(constrainedReview.read().state.rbSelected, 11);
+assert.equal(constrainedReview.read().state.rbTrainingDays, 64);
+assert.equal(constrainedReview.read().state.fitCorr, .999);
+assert.equal(constrainedReview.rebalance().result.stocks.length, 12);
+assert.ok(constrainedReview.plots.has('rebalance-probability'));
+checks += 6;
+
+const unidentified = load('?tab=calibration&rbRho=0&calibrationShown=true');
+assert.equal(unidentified.rebalance().fit.canApply, false);
+const unchangedInputs = JSON.stringify(unidentified.read().state);
+assert.equal(unidentified.evaluate('applyCalibrationEstimates()'), false);
+assert.equal(JSON.stringify(unidentified.read().state), unchangedInputs,
+  'Unidentified estimates must not replace the current planning inputs');
+assert.match(unidentified.element('results').innerHTML, /unidentified|not identified/);
+checks += 4;
+
+assert.equal(load().location.searchParams.get('seed'), '20261206',
+  'New default scenarios must serialize their seed explicitly');
+const oldAnalyticalLink = load('?tab=probability');
+assert.equal(oldAnalyticalLink.read().state.seed, model.DEFAULTS.seed);
+assert.equal(oldAnalyticalLink.location.searchParams.get('seed'), String(model.DEFAULTS.seed));
+const explicitSharedSeed = load('?tab=probability&seed=20261206');
+assert.equal(explicitSharedSeed.read().state.seed, 20261206);
+assert.equal(explicitSharedSeed.location.searchParams.get('seed'), '20261206');
+checks += 5;
 
 console.log(`${checks} application-state and plotted-data checks passed.`);

@@ -2,7 +2,7 @@
 
 :root {
   color-scheme: light;
-  --paper: #f6f6f0;
+  --paper: #f5f6f7;
   --surface: #ffffff;
   --surface-soft: #f0f4ef;
   --ink: #173238;
@@ -486,4 +486,94 @@ details p { color: var(--muted); font-size: 12px; line-height: 1.8; }
   .chart-card, .metric, .method-card { break-inside: avoid; box-shadow: none; }
   .chart svg { min-height: 0; }
   .site-footer { padding-bottom: 0; }
+}
+
+/* Compact working layout for the rebalance and calibration tables. */
+body { font-size: 14px; }
+.site-header { min-height: 84px; }
+.brand-words strong { font-size: 17px; font-weight: 600; letter-spacing: -.015em; text-transform: none; }
+.brand-words > span { font-size: 12px; }
+.tab { min-height: 50px; font-size: 12px; padding-left: 16px; padding-right: 16px; }
+.scenario-toolbar { min-height: 65px; margin-bottom: 12px; }
+.eyebrow { display: none; }
+h1, h2, .card-title { font-family: var(--sans); font-weight: 600; letter-spacing: -.02em; }
+h1 { font-size: 24px; margin-bottom: 10px; }
+h2 { font-size: 18px; margin-bottom: 10px; }
+.page-intro { margin-bottom: 22px; max-width: 1050px; }
+.lede { font-size: 13px; line-height: 1.7; max-width: 1000px; }
+.section-heading { margin-bottom: 14px; }
+.workspace { grid-template-columns: 245px minmax(0,1fr); gap: 22px; }
+.controls { top: 68px; padding: 19px 18px; max-height: calc(100vh - 84px); overflow-y: auto; border-radius: 8px; background: #fafbfc; }
+.controls .section-label { letter-spacing: .01em; text-transform: none; font-size: 12px; font-weight: 600; margin-top: 20px; }
+.controls .section-label:first-child { margin-top: 0; }
+.control-group { margin-bottom: 16px; }
+.control-label { font-weight: 500; margin-bottom: 6px; }
+.control-help { font-size: 10px; line-height: 1.6; }
+.controls .button { width: 100%; margin-bottom: 10px; }
+.control-details { margin: 16px 0 0; padding: 0; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: transparent; }
+.control-details summary { font-size: 12px; margin: 0; padding: 13px 0; }
+.control-details[open] summary { margin-bottom: 8px; }
+.control-details .control-group { margin-bottom: 14px; }
+.chart-card { border-radius: 8px; padding: 19px 20px 15px; box-shadow: none; }
+.metric, .results .metric { border-radius: 7px; padding: 15px; }
+.metric-value, .results .metric-value { font: 500 24px/1.25 var(--sans); letter-spacing: -.035em; }
+.metric-label { text-transform: none; letter-spacing: 0; font-size: 11px; }
+.results .metric-label { font-size: 10px; }
+.metric-note { font-size: 10px; }
+.insight { background: #f0f3f4; border: 1px solid var(--line); border-left: 2px solid var(--teal); border-radius: 6px; }
+.insight-label { text-transform: none; letter-spacing: 0; font-size: 12px; }
+.notice { border-radius: 6px; }
+.method-card { border-radius: 8px; padding: 22px; }
+.method-card h2 { font-size: 18px; }
+.card-number { display: none; }
+.review-dates { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 12px; padding: 13px 0; margin-bottom: 18px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); color: var(--muted); font-size: 11px; }
+.review-dates strong { color: var(--ink); font-weight: 600; margin-left: 5px; }
+.data-section { margin-top: 30px; }
+.section-note { color: var(--muted); font-size: 12px; line-height: 1.7; margin-bottom: 14px; }
+.stock-button { min-height: 35px; padding: 4px 8px; border-radius: 4px; background: transparent; color: var(--teal); font: 600 11px var(--mono); }
+.stock-button:hover { background: #e5eeea; }
+.selected-stock, .selected-stock:nth-child(even) { background: #e9f1ee; }
+.selected-stock .stock-button { background: #d8e8e0; }
+.positive { color: #22675c; }
+.negative { color: #a25a43; }
+#rebalance-stock-table td, #rebalance-stock-table th { padding: 8px 10px; }
+#rebalance-stock-table tbody th { position: sticky; left: 0; background: #f8faf9; z-index: 1; }
+#rebalance-stock-table .selected-stock th { background: #e9f1ee; }
+.model-summary { display: flex; gap: 12px 24px; flex-wrap: wrap; padding: 13px 16px; margin-bottom: 18px; border: 1px solid var(--line); border-radius: 6px; background: #fafbfc; font-size: 11px; color: var(--muted); }
+.model-summary strong { color: var(--ink); font-weight: 600; margin-left: 5px; }
+.numeric-cell input { width: 115px; min-height: 39px; padding: 7px 9px; border: 1px solid #cbd5d6; border-radius: 5px; background: white; text-align: right; font: 12px var(--mono); }
+#calibration-table th, #calibration-table td { padding: 12px 13px; }
+#calibration-table tbody th { white-space: normal; min-width: 170px; }
+#calibration-table tbody th small { max-width: 210px; }
+.calibration-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 18px 0 24px; }
+#calibration-status { flex-basis: 100%; color: var(--muted); font-size: 12px; }
+.profile-toggle { font-size: 12px; margin-top: 10px; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
+.site-footer { padding-top: 24px; padding-bottom: 30px; }
+.footer-title { font: 500 12px/1.6 var(--sans); }
+.loading-state p { font-family: var(--sans); }
+@media (max-width: 1100px) {
+  .workspace { grid-template-columns: 220px minmax(0,1fr); gap: 18px; }
+  .review-dates { grid-template-columns: repeat(2,minmax(0,1fr)); }
+}
+@media (max-width: 700px) {
+  .site-header { min-height: 76px; }
+  .brand-words strong { font-size: 13px; }
+  .brand-words > span { font-size: 10px; }
+  h1 { font-size: 22px; }
+  .workspace { grid-template-columns: minmax(0,1fr); }
+  .controls { position: static; max-height: none; padding: 18px; }
+  .controls > .control-group { display: grid; grid-template-columns: minmax(0,1fr) minmax(90px,125px); gap: 4px 12px; align-items: center; }
+  .controls > .control-group .control-label { margin: 0; font-size: 11px; }
+  .controls > .control-group .control-help { grid-column: 1 / -1; }
+  .controls > .control-group .range-control { grid-column: 1 / -1; }
+  .chart-card { padding: 18px 14px 14px; }
+  .metric-value, .results .metric-value { font-size: 22px; }
+  .review-dates { font-size: 10px; }
+  .model-summary { padding: 12px; gap: 9px; }
+  .calibration-actions .button { flex: 1; }
+}
+@media print {
+  .controls { display: none; }
+  .workspace { display: block; }
 }

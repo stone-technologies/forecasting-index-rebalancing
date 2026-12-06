@@ -7,6 +7,8 @@ on:
       - "docs/**"
       - "tests/check_browser_model.mjs"
       - "tests/check_paper_experiments.mjs"
+      - "tests/check_calibration.mjs"
+      - "tests/check_rebalance_model.mjs"
       - "tests/check_demo_state.mjs"
       - "tests/smoke_demo.mjs"
       - "tests/fixtures.json"
@@ -41,6 +43,10 @@ jobs:
         run: node tests/check_browser_model.mjs
       - name: Check the paper experiments
         run: node tests/check_paper_experiments.mjs
+      - name: Check the rebalance simulation
+        run: node tests/check_rebalance_model.mjs
+      - name: Check synthetic calibration
+        run: node tests/check_calibration.mjs
       - name: Check application state
         run: node tests/check_demo_state.mjs
       - name: Check site entry point
