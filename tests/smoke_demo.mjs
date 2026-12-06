@@ -44,6 +44,25 @@ async function inspect(page, label, screenshot = true) {
       [...element.attributes].filter(attribute => /(?:NaN|Infinity)/.test(attribute.value))
         .map(attribute => `${element.tagName}.${attribute.name}=${attribute.value}`)),
   }));
+  if (geometry.width > geometry.viewport + 1) {
+    const overflow = await page.evaluate(() => {
+      const viewport = document.documentElement.clientWidth;
+      const label = element => element ? `${element.tagName.toLowerCase()}${element.id ? `#${element.id}` : ''}${[...element.classList].map(name => `.${name}`).join('')}` : null;
+      return [...document.querySelectorAll('body *')].flatMap(element => {
+        const rect = element.getBoundingClientRect();
+        if (rect.right <= viewport + 1 && rect.left >= -1) return [];
+        const style = getComputedStyle(element);
+        const clips = [];
+        for (let parent = element.parentElement; parent; parent = parent.parentElement) {
+          const parentStyle = getComputedStyle(parent);
+          if (parentStyle.overflowX !== 'visible') clips.push({ element: label(parent), overflowX: parentStyle.overflowX });
+        }
+        return [{ element: label(element), left: rect.left, right: rect.right, width: rect.width,
+          position: style.position, offsetParent: label(element.offsetParent), clips }];
+      });
+    });
+    await writeFile(new URL(`${label}-overflow.json`, output), JSON.stringify({ ...geometry, overflow }, null, 2));
+  }
   assert.ok(geometry.width <= geometry.viewport + 1,
     `${label}: body overflows horizontally (${geometry.width} > ${geometry.viewport})`);
   assert.deepEqual(geometry.invalid, [], `${label}: invalid SVG geometry`);
