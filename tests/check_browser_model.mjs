@@ -127,6 +127,21 @@ close(model.boundedGain(-0.01, 0, 0.25), 0.0025, 'Critical bounded gain', 1e-10,
 close(model.boundedGain(0, 0, 0.25), 0, 'Zero bounded loss at the boundary');
 checks += 2;
 
+for (const noise of [false, true]) {
+  const boundary = model.computeScenario({
+    rho: model.RHO_C, branch: 'shallow', noise, rhoGap: 0,
+    noiseFraction: 0.10, draws: 400,
+  });
+  assert.equal(boundary.equilibrium.status, 'Non-strict boundary');
+  assert.equal(boundary.forecast.valid, false);
+  assert.equal(boundary.forecast.lambda, null,
+    'Rounding at zero curvature must not produce a spurious finite sensitivity');
+  assert.equal(boundary.equilibrium.signalGain, null);
+  assert.equal(boundary.forecast.unbounded, undefined);
+  assert.deepEqual(boundary.forecast.curve, []);
+  checks += 6;
+}
+
 for (const item of fixture.allocationWeights) {
   const cf = model.equilibrium(item.input);
   const result = model.allocation({ cf, budget: item.input.budget, pilot: 32, seed: 20261202 });

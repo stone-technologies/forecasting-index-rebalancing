@@ -1,0 +1,59 @@
+name: Publish interactive demo
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "docs/**"
+      - "tests/check_browser_model.mjs"
+      - "tests/check_demo_state.mjs"
+      - "tests/smoke_demo.mjs"
+      - "tests/fixtures.json"
+      - ".github/workflows/pages.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: github-pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-22.04
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Check numerical model
+        run: node tests/check_browser_model.mjs
+      - name: Check application state
+        run: node tests/check_demo_state.mjs
+      - name: Check site entry point
+        run: test -s docs/index.html
+      - name: Install browser test dependency
+        run: npm install --no-save playwright@1.62.1
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+      - name: Check interactive demo in Chromium
+        run: node tests/smoke_demo.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: browser-preview
+          path: build/browser
+          if-no-files-found: warn
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: docs
+      - name: Deploy
+        id: deployment
+        uses: actions/deploy-pages@v4

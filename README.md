@@ -71,6 +71,8 @@ Values below one indicate lower expected loss. Pilot allocation can increase los
 
 ## Interactive demo
 
+The companion is organized as a guided sequence: **Overview → Probability → Equilibrium → Forecast loss → Simulation budget → Methods**. Each panel includes live calculations, mathematical interpretation, and scenarios that isolate a finding. The design adapts to desktop and mobile screens.
+
 The site is static HTML, CSS, and JavaScript, with no build step or server computation. Every calculation runs in the visitor's browser.
 
 - **Probability:** a physical capitalization-crossing probability, seeded Gaussian draws, and illustrative log-capitalization paths. The horizon is time to the reference date.
@@ -78,7 +80,14 @@ The site is static HTML, CSS, and JavaScript, with no build step or server compu
 - **Forecast loss:** current, later, and conditional-mean errors; unrestricted correction gains; a finite initial-correction cap; exact finite-binomial sampling losses.
 - **Simulation budget:** uniform, known-weight oracle, and feasible pilot allocations over the paper's twelve synthetic rank states. The pilot displayed in the browser is one seeded realization; the Python paper table averages 2,000 trials.
 
-Use the scenario controls, reset the seed, share a parameterized link, or export the current calculations as CSV. The displayed capitalization paths are an independent illustrative sample; the inclusion-frequency estimate uses all terminal draws.
+Use the scenario controls, generate a new seeded sample, copy a parameterized link, or export the parameters and calculations as CSV. Shared links restore the active experiment and all inputs. The **Methods** panel includes the model sequence, assumptions, scope, and a notation table. The displayed capitalization paths are an independent illustrative sample; the inclusion-frequency estimate uses all terminal draws.
+
+### Suggested walkthrough
+
+1. **Probability:** choose *At the inclusion threshold*, then change the time to the reference date and the draw count. Compare the analytical probability, Monte Carlo estimate, and Wilson interval.
+2. **Equilibrium:** switch between the steep and shallow branches. Compare the retention boundary with the below-boundary candidate, then enable noisy execution to inspect partial inventory revelation.
+3. **Forecast loss:** load *Approaching the retention boundary* and change the correction cap. The fixed full-retention comparison below the figures reproduces the reversal in forecast ranking.
+4. **Simulation budget:** load *Targeted simulation near the boundary*, then *When pilot overhead dominates*. Both charge pilot draws to the total budget; change the seed to examine a different pilot realization.
 
 To serve the demo locally:
 
@@ -93,9 +102,12 @@ Then open `http://localhost:8000`. A local server is required because the browse
 ```bash
 python -m unittest discover -s tests -p 'test_*.py' -v
 node tests/check_browser_model.mjs
+node tests/check_demo_state.mjs
 ```
 
 The checks cover equilibrium admissibility, the excluded zero-slope root, independent original trading costs, the joint noisy posterior and slope equations, exact finite-binomial identities, integer allocation optimality and budget conservation, and agreement between JavaScript and Python reference calculations. GitHub Actions runs the short reproduction on Python 3.9 and 3.12.
+
+GitHub Pages is deployed from `docs/` through `.github/workflows/pages.yml`. The deployment checks the mathematical engine, application state, and actual browser interactions before publishing. Browser checks cover desktop and mobile layouts, boundary cases, scenario links, and CSV export; screenshots are retained with the workflow run.
 
 The browser uses ordinary double precision. The Python verification includes 65- and 85-digit calculations where the curvature approaches zero. NumPy's PCG64 drives the manuscript experiments; the browser uses a separate deterministic Mulberry32/Box–Muller stream. Matching a seed across those two generators does not imply identical random draws.
 

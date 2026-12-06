@@ -367,10 +367,10 @@ export function computeScenario(input={}) {
   }
   const equilibriumView={...cf,coefficients:coefficientsTable,curves:curveCache.value};
   const rawLoss=loss({cf,delta0:state.error0,delta1:state.error1,omega:state.omega,cap:state.cap});
-  let forecast={...rawLoss,unbounded:rawLoss.unrestricted,lambda:cf.valid&&cf.H>0?1/(2*cf.H):null,curve:[],sensitivity:[],sampling:[]};
+  let forecast={...rawLoss,unbounded:rawLoss.unrestricted,lambda:rawLoss.valid?1/(2*cf.H):null,curve:[],sensitivity:[],sampling:[]};
   if(rawLoss.valid) {
     forecast.curve=Array.from({length:121},(_,i)=>{
-      const error=-0.15+0.30*i/120;
+      const error=-0.20+0.40*i/120;
       const l=loss({cf,delta0:error,delta1:state.error1,omega:state.omega,cap:state.cap});
       return {error,unbounded:l.unrestricted,bounded:l.bounded};
     });

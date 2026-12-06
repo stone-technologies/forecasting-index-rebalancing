@@ -10,17 +10,32 @@ permissions:
 
 jobs:
   browser-model:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
       - run: node tests/check_browser_model.mjs
+      - run: node tests/check_demo_state.mjs
+      - name: Install browser test dependency
+        run: npm install --no-save playwright@1.62.1
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+      - name: Check interactive demo in Chromium
+        run: node tests/smoke_demo.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: browser-checks
+          path: build/browser
+          if-no-files-found: warn
 
   reproduce:
-    runs-on: ubuntu-latest
+    # Python 3.9 is available on this image; newer Ubuntu images omit it.
+    runs-on: ubuntu-22.04
     strategy:
+      fail-fast: false
       matrix:
         python-version: ["3.9", "3.12"]
     steps:
